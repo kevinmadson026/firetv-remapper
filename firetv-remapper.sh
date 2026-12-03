@@ -23,10 +23,10 @@ LOG_FILE="$BASE_DIR/firetv-remapper.log"
 LOG_TAG="firetv-remapper"
 REMOTE_NAME="Amazon Fire TV Remote"
 
-APP01_PACKAGE="org.smarttube.stable"
-APP02_PACKAGE="com.colinet.boxv3"
-APP03_PACKAGE="com.instantbits.cast.receiver"
-APP04_PACKAGE="de.belu.appstarter"
+APP01_PACKAGE="com.google.android.youtube.tv" # Prime Video button
+APP02_PACKAGE="org.xbmc.kodi"                  # Netflix button
+APP03_PACKAGE="org.videolan.vlc"               # Disney+ button
+APP04_PACKAGE="com.esaba.downloader"           # Hulu button
 
 PRIME_PACKAGE="com.amazon.firebat"
 NETFLIX_PACKAGE="com.netflix.ninja"
