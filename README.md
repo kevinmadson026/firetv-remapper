@@ -15,6 +15,7 @@ A lightweight utility for remapping dedicated application buttons—or any other
   - Netflix opens Kodi (`org.xbmc.kodi`).
   - Disney opens VLC (`org.videolan.vlc`).
   - Hulu opens Downloader (`com.esaba.downloader`).
+  - TV button open Recent Apps
 
 - **Keep-alive manager:** A background monitor running on the host computer keeps key interception active.
 
