@@ -23,10 +23,10 @@ LOG_FILE="$BASE_DIR/firetv-remapper.log"
 LOG_TAG="firetv-remapper"
 REMOTE_NAME="Amazon Fire TV Remote"
 
-APP01_PACKAGE="com.google.android.youtube.tv" # Prime Video button
-APP02_PACKAGE="org.xbmc.kodi"                  # Netflix button
-APP03_PACKAGE="org.videolan.vlc"               # Disney+ button
-APP04_PACKAGE="com.esaba.downloader"           # Hulu button
+APP01_PACKAGE="com.google.android.youtube.tv"
+APP02_PACKAGE="org.xbmc.kodi"
+APP03_PACKAGE="org.videolan.vlc"
+APP04_PACKAGE="com.esaba.downloader"
 
 PRIME_PACKAGE="com.amazon.firebat"
 NETFLIX_PACKAGE="com.netflix.ninja"
@@ -45,18 +45,7 @@ log() {
 }
 
 write_state() {
-    PREV_STATE=$(cat "$STATE_FILE" 2>/dev/null)
     echo "$1" > "$STATE_FILE"
-    case "$1" in
-        WAITING_DEVICE)
-            case "$PREV_STATE" in
-                MONITORING|RECOVERING_DEVICE|HANDLING_*)
-                    log "State $PREV_STATE -> WAITING_DEVICE; reconnecting remote."
-                    reconnect_bluetooth
-                    ;;
-            esac
-            ;;
-    esac
 }
 
 is_device_awake() {
@@ -81,7 +70,8 @@ reconnect_bluetooth() {
     NOW=$(date +%s)
     PREV_RETRY=$(cat "$BT_RETRY_FILE" 2>/dev/null)
     case "$PREV_RETRY" in ''|*[!0-9]*) PREV_RETRY=0 ;; esac
-    [ $((NOW - PREV_RETRY)) -lt 12 ] && return 0
+    # Cooldown aumentado de 12s para 50s
+    [ $((NOW - PREV_RETRY)) -lt 50 ] && return 0
     echo "$NOW" > "$BT_RETRY_FILE"
     log "Restarting Bluetooth to recreate remote input node."
     cmd bluetooth_manager disable >/dev/null 2>&1
@@ -182,7 +172,6 @@ cleanup() {
         [ -n "$PULSE_PID" ] && kill "$PULSE_PID" 2>/dev/null
         [ -n "$SLEEP_GUARD_PID" ] && kill "$SLEEP_GUARD_PID" 2>/dev/null
         [ -n "$LISTENER_GUARD_PID" ] && kill "$LISTENER_GUARD_PID" 2>/dev/null
-        [ -n "$SAFETY_WATCHDOG_PID" ] && kill "$SAFETY_WATCHDOG_PID" 2>/dev/null
         write_state "STOPPED"
         rm -f "$ALIVE_FILE" "$HEARTBEAT_FILE" "$PID_FILE" "$LOCK_FILE" \
             "$LISTENER_PID_FILE" "$DISCOVERY_PID_FILE" "$EVENT_FILE" "$DEVICES_FILE" \
@@ -253,7 +242,7 @@ find_target_device() {
         N=$((N + 1))
     done
     if kill -0 "$GEPID" 2>/dev/null; then
-        log "getevent -i discovery timeout; terminating PID $GEPID."
+        log "getevent -i discovery timeout; terminating PID $GEPID." >&2
         kill "$GEPID" 2>/dev/null
         sleep 0.2
         kill -9 "$GEPID" 2>/dev/null
@@ -349,7 +338,7 @@ listener_guard_worker() {
         LP=$(cat "$LISTENER_PID_FILE" 2>/dev/null)
         DEV=$(cat "$DEVICE_PATH_FILE" 2>/dev/null)
         NOW=$(date +%s)
-        
+
         FAIL=0
         if [ "$CUR_STATE" = "MONITORING" ]; then
             if ! pid_is_number "$LP" || ! kill -0 "$LP" 2>/dev/null; then
@@ -392,53 +381,33 @@ listener_guard_worker() {
             BAD_COUNT=0
         fi
 
+        # Agora exige BAD_COUNT >= 2 e só chama BT depois de mais tentativas
         if [ "$BAD_COUNT" -ge 2 ] && [ $((NOW - LAST_RECOVERY)) -ge 10 ]; then
             LAST_RECOVERY=$NOW
             LAST_REFRESH=$NOW
             BAD_COUNT=0
-            log "Guard (10s check): executing fast recovery for getevent/listener."
+            log "Guard (10s check): executing light recovery (unblock + rescan)."
             echo 1 > "$RESCAN_FILE"
             if pid_is_our_child "$LP"; then
                 kill "$LP" 2>/dev/null
                 sleep 0.3
                 kill -9 "$LP" 2>/dev/null
             fi
-            
+
             GR=$(cat "$GUARD_RETRY_FILE" 2>/dev/null)
             case "$GR" in ''|*[!0-9]*) GR=0 ;; esac
             GR=$((GR + 1))
             echo "$GR" > "$GUARD_RETRY_FILE"
-            if [ "$GR" -ge 4 ]; then
+
+            # Só reinicia Bluetooth depois de 7 falhas de recovery sem nenhum evento
+            if [ "$GR" -ge 7 ]; then
                 echo 0 > "$GUARD_RETRY_FILE"
+                log "Guard: 7 consecutive failures → restarting Bluetooth."
                 reconnect_bluetooth
             fi
         fi
-        
+
         sleep 10
-    done
-}
-
-# Safety Watchdog (Last-resort full script restart every 30m while awake)
-safety_watchdog_worker() {
-    ACTIVE_SECONDS=0
-    while [ -f "$PID_FILE" ] && [ "$(cat "$PID_FILE" 2>/dev/null)" = "$MAIN_PID" ]; do
-        sleep 30
-        if is_device_awake; then
-            ACTIVE_SECONDS=$((ACTIVE_SECONDS + 30))
-        fi
-
-        if [ "$ACTIVE_SECONDS" -ge 1800 ]; then
-            while [ -f "$LOCK_FILE" ]; do
-                sleep 0.5
-            done
-
-            log "Safety Watchdog: 30m active reached; performing clean full restart."
-            pkill -9 -f "getevent" >/dev/null 2>&1
-            nohup sh "$SCRIPT_PATH" > "$LOG_FILE" 2>&1 &
-            sleep 0.5
-            kill -TERM "$MAIN_PID" 2>/dev/null
-            exit 0
-        fi
     done
 }
 
@@ -448,8 +417,6 @@ sleep_guard_worker &
 SLEEP_GUARD_PID=$!
 listener_guard_worker &
 LISTENER_GUARD_PID=$!
-safety_watchdog_worker &
-SAFETY_WATCHDOG_PID=$!
 
 TARGET_DEVICE=""
 DEVICE_SCAN_COUNT=0
@@ -493,11 +460,11 @@ while [ -f "$PID_FILE" ] && [ "$(cat "$PID_FILE" 2>/dev/null)" = "$MAIN_PID" ]; 
 
     # Vigia de segurança: impede que o wait fique preso caso o getevent congele no kernel
     (
-        sleep 15
+        sleep 300
         if kill -0 "$LISTENER_PID" 2>/dev/null; then
             kill -9 "$LISTENER_PID" 2>/dev/null
         fi
-    ) &
+    ) >/dev/null 2>&1 &
     WATCHDOG_PID=$!
 
     wait "$LISTENER_PID" 2>/dev/null
@@ -526,6 +493,7 @@ while [ -f "$PID_FILE" ] && [ "$(cat "$PID_FILE" 2>/dev/null)" = "$MAIN_PID" ]; 
         continue
     fi
 
+    rm -f "$GUARD_RETRY_FILE"
     log "EVENTO BRUTO: [$LINE]"
     case "$LINE" in
         *" 0001 $TARGET_EVENT_PRIMEVIDEO 00000001"*)
@@ -552,10 +520,10 @@ while [ -f "$PID_FILE" ] && [ "$(cat "$PID_FILE" 2>/dev/null)" = "$MAIN_PID" ]; 
             touch "$LOCK_FILE"; write_state "HANDLING_LIVE_TV"
             log "Live TV event; closing Live TV and opening RecentDeepLinkActivityDI."
             am force-stop com.amazon.tv.livetv >/dev/null 2>&1
-	    closeapps
-	    am start -n com.amazon.tv.launcher/.deeplink.activity.RecentDeepLinkActivityDI >/dev/null 2>&1
+            closeapps
+            am start -n com.amazon.tv.launcher/.deeplink.activity.RecentDeepLinkActivityDI >/dev/null 2>&1
             rm -f "$LOCK_FILE"
-	     am force-stop com.amazon.tv.livetv >/dev/null 2>&1
+            am force-stop com.amazon.tv.livetv >/dev/null 2>&1
             ;;
     esac
 done
