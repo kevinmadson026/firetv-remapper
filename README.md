@@ -135,7 +135,6 @@ The `.gitattributes` file preserves LF line endings for shell scripts. If the Fi
 
 Utilitário para remapear os botões dedicados do controle do Fire TV para abrir aplicativos escolhidos pelo usuário.
 
-<img width="224" height="365" alt="Controle remoto Fire TV" src="https://github.com/user-attachments/assets/377983f0-aa08-4f6e-b8de-720c8664aa5a" />
 
 ## Escolha como executar
 
