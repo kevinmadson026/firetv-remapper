@@ -85,7 +85,7 @@ adb -s 192.168.1.20:5555 shell 'pkill -9 -f firetv-remapper.sh; pkill -9 -f gete
 
 ## Computer-side watchdogs
 
-### Windows
+### Windows Computer
 
 Edit `IP_ADDRESS` near the top of `run.bat` to use the current IP, in the format `192.168.1.20:5555`, then run `run.bat`. It uploads the local script, prepares the log file, starts the service, and performs health checks. The launcher opens two windows: the main watchdog and the log helper (`log_watchdog.bat`). Keep both open while you want the computer-side watchdog to monitor and recover the service.
 
@@ -106,7 +106,7 @@ adb -s 192.168.1.20:5555 push firetv-remapper.sh /sdcard/
 
 Then run `./run_linux.sh` and keep the terminal open. This Linux script monitors the service and restarts it when needed, but does not automatically upload an updated local copy of the script.
 
-## Watchdog using ADB (`watchdog_adb.sh`) - Linux/Termux/WSL
+## Simple Watchdog using ADB (`watchdog_adb.sh`) - Linux/Termux/WSL
 
 It attempts to find Fire TVs on the configured subnet and restart the remapper over ADB if stop working.
 
@@ -262,7 +262,7 @@ adb -s 192.168.1.20:5555 push firetv-remapper.sh /sdcard/
 
 Depois, execute `./run_linux.sh` e mantenha o terminal aberto. Esse script Linux monitora a saúde e reinicia o serviço quando necessário, mas não envia automaticamente uma versão atualizada do arquivo local.
 
-## Watchdog usando ADB (`watchdog_adb.sh`) - Linux/Termux/WSL
+## Watchdog simples usando ADB (`watchdog_adb.sh`) - Linux/Termux/WSL
 
 Este watchdog tenta localizar Fire TVs na sub-rede configurada e reiniciar o remapper pelo Adb caso ele pare de funcionar.
 
