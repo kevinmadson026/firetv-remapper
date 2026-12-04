@@ -4,18 +4,29 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 
 <img width="224" height="365" alt="Fire TV remote" src="https://github.com/user-attachments/assets/377983f0-aa08-4f6e-b8de-720c8664aa5a" />
 
-## Choose how to run it
+## Features
 
-Choose **one** execution method, depending on your system:
+- **Fully customizable:** Change the app launched by each dedicated button, or inspect remote-control event codes and configure additional buttons.
+- **Sleep-aware monitoring:** Event capture pauses while the Fire TV is asleep and resumes after it wakes. The service reports the `SLEEPING` state, which the computer-side watchdog treats as a normal state rather than a failure.
+- **Default button mappings:** Prime Video opens YouTube (`com.google.android.youtube.tv`); Netflix opens Kodi (`org.xbmc.kodi`); Disney+ opens VLC (`org.videolan.vlc`); Hulu opens Downloader (`com.esaba.downloader`); and the TV button opens Recent Apps.
+- **Optional keep-alive monitoring:** The Windows or Linux computer-side watchdog can monitor the service over ADB and restart it if it stops responding. The simple `run_adb.sh` mode does not keep a watchdog running on the computer.
+
+## How It Works
+
+`firetv-remapper.sh` runs on the Fire TV and listens for remote-control events. When it detects a configured button press, it closes the original app and launches the app mapped to that button. ADB is used to transfer the script, start the service, and inspect its state and log.
+
+For continuous health monitoring, `run.bat` on Windows or `run_linux.sh` on Linux stays running on the computer and can restart the remote service if needed. In the simple ADB mode, `run_adb.sh` starts the service in the background without a computer-side watchdog; follow the log on the Fire TV when you need to inspect it.
+
+## Choose how to run it ( Windows / Linux / WSL or Termux on Android )
 
 | File | Runs on | What it does |
 |---|---|---|
 | `run.bat` | Windows computer | Computer-side watchdog. Uploads the script to the Fire TV, starts/restarts the service, and opens a second window to follow the remote log. Keep both windows open. |
 | `run_linux.sh` | Linux computer | Computer-side watchdog. Monitors/restarts the remote service and displays status messages in the terminal. Requires `firetv-remapper.sh` to already be in `/sdcard/` on the Fire TV; this launcher does not upload it. |
-| `run_adb.sh` | Linux, macOS, WSL, or Termux and ADB | Simple launch, with no computer-side watchdog. Uploads the script, stops old instances, and starts the remote service in the background. The remapper itself writes the log on the Fire TV. |
-| `watchdog_adb.sh` | Linux, macOS, WSL, or Termux and ADB| Network-discovery watchdog that searches for Fire TVs and restarts the remapper. It is **not** the computer-side watchdog. Configure the subnet before use. |
+| `run_adb.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Simple launch, with no computer-side watchdog. Uploads the script, stops old instances, and starts the remote service in the background. The remapper itself writes the log on the Fire TV. |
+| `watchdog_adb.sh` | Termux on the Fire TV (or an environment with ADB) | Network-discovery watchdog that searches for Fire TVs and restarts the remapper. It is **not** the computer-side watchdog. Configure the subnet before use. |
 | `firetv-remapper.sh` | Fire TV | Main service that reads remote-control events and opens the configured apps. This is the file uploaded or started by the launchers. |
-| `log_watchdog.bat` | Windows computer | Helper window that reconnects and displays the remote log stream. Do not run it instead of `run.bat`. |
+| `log_watchdog.bat` | Windows, launched by `run.bat` | Helper window that reconnects and displays the remote log stream. Do not run it instead of `run.bat`. |
 
 ## Requirements
 
@@ -135,19 +146,31 @@ The `.gitattributes` file preserves LF line endings for shell scripts. If the Fi
 
 Utilitário para remapear os botões dedicados do controle do Fire TV para abrir aplicativos escolhidos pelo usuário.
 
+<img width="224" height="365" alt="Controle remoto Fire TV" src="https://github.com/user-attachments/assets/377983f0-aa08-4f6e-b8de-720c8664aa5a" />
 
-## Escolha como executar
+## Funcionalidades
 
-Escolha **uma** forma de executar dependendo do seu sistema:
+- **Totalmente personalizável:** Altere o aplicativo aberto por cada botão dedicado ou consulte os códigos de evento do controle para configurar outros botões.
+- **Monitoramento ciente do modo de repouso:** A captura de eventos é pausada enquanto o Fire TV está em repouso e retomada quando ele desperta. O serviço informa o estado `SLEEPING`, que o watchdog do computador considera normal, não uma falha.
+- **Mapeamentos padrão:** Prime Video abre o YouTube (`com.google.android.youtube.tv`); Netflix abre o Kodi (`org.xbmc.kodi`); Disney+ abre o VLC (`org.videolan.vlc`); Hulu abre o Downloader (`com.esaba.downloader`); e o botão TV abre os Aplicativos recentes.
+- **Monitoramento keep-alive opcional:** O watchdog do computador, no Windows ou Linux, pode monitorar o serviço por ADB e reiniciá-lo se parar de responder. O modo simples `run_adb.sh` não mantém um watchdog rodando no computador.
+
+## Como funciona
+
+O `firetv-remapper.sh` roda no Fire TV e escuta os eventos do controle remoto. Quando detecta o pressionamento de um botão configurado, fecha o aplicativo original e abre o aplicativo associado àquele botão. O ADB é usado para transferir o script, iniciar o serviço e consultar o estado e o log.
+
+Para monitoramento contínuo de saúde, o `run.bat` no Windows ou `run_linux.sh` no Linux permanece aberto no computador e pode reiniciar o serviço remoto se necessário. No modo simples ADB, o `run_adb.sh` inicia o serviço em segundo plano sem watchdog no computador; consulte o log no Fire TV quando precisar verificar o funcionamento.
+
+## Escolha como executar ( Windows / Linux / WSL ou Termux no Android )
 
 | Arquivo | Onde roda | O que faz |
 |---|---|---|
 | `run.bat` | Computador Windows | Watchdog do computador. Envia o script ao Fire TV, inicia/reinicia o serviço e abre uma segunda janela para acompanhar o log remoto. Deixe as janelas abertas. |
 | `run_linux.sh` | Computador Linux | Watchdog do computador. Monitora/reinicia o serviço remoto e mostra mensagens de status no terminal. Requer que `firetv-remapper.sh` já esteja em `/sdcard/` no Fire TV; este launcher não envia o arquivo. |
 | `run_adb.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Execução simples, sem watchdog no computador. Envia o script, encerra instâncias antigas e inicia o serviço remoto em segundo plano. O próprio remapper grava o log no Fire TV. |
-| `watchdog_adb.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Watchdog que procura Fire TVs na rede e reinicia o remapper. **Não é** o watchdog do computador. Configure a sub-rede antes de usar. |
+| `watchdog_adb.sh` | Termux no Fire TV (ou ambiente com ADB) | Watchdog que procura Fire TVs na rede e reinicia o remapper. **Não é** o watchdog do computador. Configure a sub-rede antes de usar. |
 | `firetv-remapper.sh` | Fire TV | Serviço principal que lê eventos do controle e abre os aplicativos configurados. É este arquivo que os launchers enviam ou iniciam. |
-| `log_watchdog.bat` | Computador Windows | Janela auxiliar que reconecta e exibe o fluxo do log remoto. Não execute como substituto do `run.bat`. |
+| `log_watchdog.bat` | Windows, chamado por `run.bat` | Janela auxiliar que reconecta e exibe o fluxo do log remoto. Não execute como substituto do `run.bat`. |
 
 ## Requisitos
 
