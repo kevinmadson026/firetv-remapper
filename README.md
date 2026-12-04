@@ -106,11 +106,11 @@ adb -s 192.168.1.20:5555 push firetv-remapper.sh /sdcard/
 
 Then run `./run_linux.sh` and keep the terminal open. This Linux script monitors the service and restarts it when needed, but does not automatically upload an updated local copy of the script.
 
-## Adb Watchdog (`watchdog_adb.sh`) - Linux/Termux/WSL
+## Watchdog using ADB (`watchdog_adb.sh`) - Linux/Termux/WSL
 
 It attempts to find Fire TVs on the configured subnet and restart the remapper over ADB if stop working.
 
-To use it, review the `SUBNET` and `PORT` variables at the top of the file. For example, for addresses in `192.168.1.x`, set `SUBNET="192.168.1"`. This mode requires `adb`, `nc`, and network access; discovery scans addresses in the configured subnet. It does not replace `run.bat` or `run_linux.sh`.
+To use it, review the `SUBNET` and `PORT` variables at the top of the file. For example, for addresses in `192.168.1.x`, set `SUBNET="192.168.1"`. This mode requires `adb`, `nc`, and network access; discovery scans addresses in the configured subnet.
 
 ## Customization
 
@@ -262,7 +262,7 @@ adb -s 192.168.1.20:5555 push firetv-remapper.sh /sdcard/
 
 Depois, execute `./run_linux.sh` e mantenha o terminal aberto. Esse script Linux monitora a saúde e reinicia o serviço quando necessário, mas não envia automaticamente uma versão atualizada do arquivo local.
 
-## Watchdog ADB (`watchdog_adb.sh`) - Linux/Termux/WSL
+## Watchdog usando ADB (`watchdog_adb.sh`) - Linux/Termux/WSL
 
 Este watchdog tenta localizar Fire TVs na sub-rede configurada e reiniciar o remapper pelo Adb caso ele pare de funcionar.
 
