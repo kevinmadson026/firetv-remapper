@@ -30,6 +30,11 @@ REMOTE_NAME="Amazon Fire TV Remote"
 #APP03_PACKAGE="com.instantbits.cast.receiver"
 #APP04_PACKAGE="de.belu.appstarter"
 
+APP01_PACKAGE="com.google.android.youtube.tv" # Prime Video
+APP02_PACKAGE="org.xbmc.kodi"                 # Netflix
+APP03_PACKAGE="org.videolan.vlc"              # Disney+
+APP04_PACKAGE="com.esaba.downloader"           # Hulu
+
 PRIME_PACKAGE="com.amazon.firebat"
 NETFLIX_PACKAGE="com.netflix.ninja"
 HULU_PACKAGE="com.hulu.plus"
