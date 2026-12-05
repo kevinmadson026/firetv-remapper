@@ -11,6 +11,7 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 - **Auto-Preservation:** This script is capable of running continuously because it has a built-in watchdog that eliminates the need for other monitoring methods.
   
 - **Default button mappings:**
+- 
   Prime Video opens YouTube (`com.google.android.youtube.tv`);
   
   Netflix opens Kodi
