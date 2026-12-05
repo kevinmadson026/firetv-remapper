@@ -65,9 +65,8 @@ or see how to run of another way:
 
 | File | Runs on | What it does |
 |---|---|---|
-| `run.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Simple launch, with no computer-side watchdog. Uploads the script, stops old instances, and starts the remote service in the background. The remapper itself writes the log on the Fire TV. |
+| `run.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Simple launch, Uploads the script, stops old instances, and starts the remote service in the background. The remapper itself writes the log on the Fire TV. |
 | `run_autofind.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Launcher with Firetv Search on network, the same as the launcher above but search your firetv automatically.|
-| `watchdog_adb.sh` | Termux on the Fire TV (or an environment with ADB) | Deprecated but still can be used in some cases; Network-discovery watchdog that searches for Fire TVs and restarts the remapper. Send `firetv-remapper.sh` to your Firetv and configure the subnet before use. |
 
 
 ## Simple ADB launch (`run.sh`)
@@ -217,9 +216,8 @@ Ou veja como executá-lo utilizando outros métodos:
 
 | Arquivo | Onde roda | O que faz |
 |---|---|---|
-| `run.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Execução simples, sem watchdog no computador. Envia o script, encerra instâncias antigas e inicia o serviço remoto em segundo plano. O próprio remapper grava o log no Fire TV. |
+| `run.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Execução simples, Envia o script, encerra instâncias antigas e inicia o serviço remoto em segundo plano. O próprio remapper grava o log no Fire TV. |
 | `run_autofind.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Lançador com pesquisa na Fire TV na rede, igual ao lançador acima, mas que pesquisa automaticamente o seu Fire TV.|
-| `watchdog_adb.sh` | Termux no Fire TV (ou ambiente com ADB) | Não é mais necessário, mas ainda pode ser usado em alguns casos; Watchdog que procura Fire TVs na rede e reinicia o remapper. Envie o `firetv-remapper.sh` para o firetv e configure a sub-rede antes de usar. |
 
 Verifique a conexão com:
 
