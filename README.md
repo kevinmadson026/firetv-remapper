@@ -136,7 +136,14 @@ TARGET_EVENT_DISNEY="02ea"
 TARGET_EVENT_HULU="02eb"
 ```
 
-To identify remote-control events, run `adb -s FIRE_TV_IP:5555 shell getevent` and press the buttons. App package names can be listed, for example, with `adb -s FIRE_TV_IP:5555 shell pm list packages`.
+To identify remote-control events, run `adb -s FIRE_TV_IP:5555 shell getevent` and press the buttons. 
+
+App package names can be listed, for example, with `adb -s FIRE_TV_IP:5555 shell pm list packages`.
+
+If you want to know the package name of an app that is currently running:
+
+`adb connect FIRETV_IP:5555` if not connected yet
+`adb -s FIRETV_IP:5555 shell dumpsys window windows | grep -E “mCurrentFocus|mFocusedApp”`
 
 ## Status and troubleshooting
 
@@ -295,7 +302,14 @@ TARGET_EVENT_DISNEY="02ea"
 TARGET_EVENT_HULU="02eb"
 ```
 
-Para descobrir eventos do controle, execute `adb -s IP_DO_FIRE_TV:5555 shell getevent` e pressione os botões. Os nomes dos pacotes podem ser consultados, por exemplo, com `adb -s IP_DO_FIRE_TV:5555 shell pm list packages`.
+Para descobrir eventos do controle, execute `adb -s IP_DO_FIRE_TV:5555 shell getevent` e pressione os botões. 
+
+Os nomes dos pacotes podem ser consultados, por exemplo, com `adb -s IP_DO_FIRE_TV:5555 shell pm list packages`.
+
+Se quiser saber o nome do pacote de uma aplicação que está a ser executada neste momento:
+
+`adb connect FIRETV_IP:5555`, se ainda não estiver conectado
+`adb -s FIRETV_IP:5555 shell dumpsys window windows | grep -E “mCurrentFocus|mFocusedApp”`
 
 ## Estado e diagnóstico
 
