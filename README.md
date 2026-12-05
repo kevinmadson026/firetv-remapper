@@ -67,7 +67,7 @@ or see how to run of another way:
 |---|---|---|
 | `run.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Simple launch, with no computer-side watchdog. Uploads the script, stops old instances, and starts the remote service in the background. The remapper itself writes the log on the Fire TV. |
 | `run_autofind.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Launcher with Firetv Search on network, the same as the launcher above but search your firetv automatically.|
-| `watchdog_adb.sh` | Termux on the Fire TV (or an environment with ADB) | Deprecated but still can be used in some cases; Network-discovery watchdog that searches for Fire TVs and restarts the remapper. Send `firetv-remapper.sh ` and configure the subnet before use. |
+| `watchdog_adb.sh` | Termux on the Fire TV (or an environment with ADB) | Deprecated but still can be used in some cases; Network-discovery watchdog that searches for Fire TVs and restarts the remapper. Send `firetv-remapper.sh` to your Firetv and configure the subnet before use. |
 
 
 ## Simple ADB launch (`run.sh`)
