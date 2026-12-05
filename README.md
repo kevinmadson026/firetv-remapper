@@ -310,8 +310,10 @@ Os nomes dos pacotes podem ser consultados, por exemplo, com `adb -s IP_DO_FIRE_
 
 Se quiser saber o nome do pacote de uma aplicação que está a ser executada neste momento:
 
-`adb connect FIRETV_IP:5555`, se ainda não estiver conectado
-`adb -s FIRETV_IP:5555 shell dumpsys window windows | grep -E “mCurrentFocus|mFocusedApp”`
+```sh
+adb connect FIRETV_IP:5555`
+adb -s FIRETV_IP:5555 shell dumpsys window windows | grep -E “mCurrentFocus|mFocusedApp”
+```
 
 ## Estado e diagnóstico
 
