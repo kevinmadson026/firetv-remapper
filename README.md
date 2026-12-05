@@ -83,7 +83,7 @@ Replace the example IP with the address configured in the script. To stop the se
 adb -s 192.168.1.20:5555 shell 'pkill -9 -f firetv-remapper.sh; pkill -9 -f getevent'
 ```
 
-## Computer-side watchdogs
+## Watchdogs ( optional )
 
 ### Windows Computer
 
@@ -236,7 +236,7 @@ Troque o IP do exemplo pelo endereço configurado no script. Para parar manualme
 adb -s 192.168.1.20:5555 shell 'pkill -9 -f firetv-remapper.sh; pkill -9 -f getevent'
 ```
 
-## Watchdogs no computador
+## Watchdogs ( Opcional )
 
 watchdogs são scripts que monitoram constantemente para que tudo funcione corretamente o tempo todo, eu eliminei sua necessidade deles, mas caso ainda queira usar por garantia:
 
