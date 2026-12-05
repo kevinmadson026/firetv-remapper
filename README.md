@@ -7,7 +7,8 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 ## Features
 
 - **Fully customizable:** Change the app launched by each dedicated button, or inspect remote-control event codes and configure additional buttons.
-- **Sleep-aware monitoring:** Event capture pauses while the Fire TV is asleep and resumes after it wakes. The service reports the `SLEEPING` state, which the computer-side watchdog treats as a normal state rather than a failure.
+- **Sleep-aware monitoring:** Event capture pauses while the Fire TV is asleep and resumes after it wakes.
+- **Auto-Preservation:** This script is capable of running continuously because it has a built-in watchdog that eliminates the need for other monitoring methods.
   
 - **Default button mappings:**
   Prime Video opens YouTube (`com.google.android.youtube.tv`);
@@ -18,7 +19,7 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
   Hulu opens Downloader (`com.esaba.downloader`);
   and the TV button opens Recent Apps.
   
-- **Optional keep-alive monitoring:** The Windows or Linux computer-side watchdog can monitor the service over ADB and restart it if it stops responding. The simple `run_adb.sh` mode does not keep a watchdog running on the computer.
+- **(Optional) keep-alive monitoring:** The Windows or Linux computer-side watchdog can monitor the service over ADB and restart it if it stops responding. The simple `run_adb.sh` mode does not keep a watchdog running on the computer.
 
 ## How It Works
 
@@ -195,7 +196,8 @@ Utilitário para remapear os botões dedicados do controle do Fire TV para abrir
 ## Funcionalidades
 
 - **Totalmente personalizável:** Altere o aplicativo aberto por cada botão dedicado ou consulte os códigos de evento do controle para configurar outros botões.
-- **Monitoramento ciente do modo de repouso:** A captura de eventos é pausada enquanto o Fire TV está em repouso e retomada quando ele desperta. O serviço informa o estado `SLEEPING`, que o watchdog do computador considera normal, não uma falha.
+- **Monitoramento ciente do modo de repouso:** A captura de eventos é pausada enquanto o Fire TV está em repouso e retomada quando ele desperta.
+- **Autopreservação:** Este script é capaz de funcionar continuamente, pois possui um watchdog integrado que elimina a necessidade de outros métodos de monitoramento.
 - **Mapeamentos padrão:**
 
 - Prime Video abre o YouTube (`com.google.android.youtube.tv`);
