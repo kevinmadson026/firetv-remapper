@@ -58,7 +58,7 @@ Push the script to it:
 
 and now run the script:
 
-```adb -s 192.168.1.20:5555 shell “nohup sh /sdcard/firetv-remapper.sh > /sdcard/firetv-remapper.log 2>&1 &”```
+```adb -s FIRETV_IP:5555 shell “nohup sh /sdcard/firetv-remapper.sh > /sdcard/firetv-remapper.log 2>&1 &”```
 
 That’s it—the script is now running with the default settings. If you want to customize it, see the `Customization` section below for instructions.
 
