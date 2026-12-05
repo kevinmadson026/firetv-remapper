@@ -50,6 +50,8 @@ Download `firetv_remapper.sh` from this project
 
 Connect to your Fire TV using ADB:
 
+remember to replace FIRETV_IP with the IP address of your Fire TV
+
 ```adb connect FIRETV_IP:5555```
 
 Push the script to it:
@@ -227,6 +229,8 @@ Para monitoramento contínuo de saúde, o `run.bat` no Windows ou `run_linux.sh`
 Descarregue o ficheiro `firetv_remapper.sh` deste projeto
 
 Ligue-se ao seu Fire TV utilizando o ADB:
+
+Obs: lembre-se de trocar FIRETV_IP pelo endereço ip do seu firetv
 
 ```adb connect FIRETV_IP:5555```
 
