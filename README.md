@@ -23,14 +23,12 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 
 `firetv-remapper.sh` runs on the Fire TV and listens for remote-control events. When it detects a configured button press, it closes the original app and launches the app mapped to that button. ADB is used to transfer the script, start the service, and inspect its state and log.
 
-For continuous health monitoring, `run.bat` on Windows or `run_linux.sh` on Linux stays running on the computer and can restart the remote service if needed. In the simple ADB mode, `run_adb.sh` starts the service in the background without a computer-side watchdog; follow the log on the Fire TV when you need to inspect it.
-
 ## Requirements
 
 - ADB/Android Platform Tools installed and available on your PATH.
 - ADB debugging enabled on the Fire TV, with authorization granted to the computer.
 - The Fire TV and computer on the same network when connecting over Wi-Fi.
-- Bash for `run_adb.sh`. On Windows, use WSL or Git Bash;
+- Bash for `run.sh`. On Windows, use WSL or Git Bash;
 
 Check the ADB connection with:
 
@@ -67,17 +65,15 @@ or see how to run using other methods:
 
 | File | Runs on | What it does |
 |---|---|---|
-| `run.bat` | Windows computer | Computer-side watchdog. Uploads the script to the Fire TV, starts/restarts the service, and opens a second window to follow the remote log. Keep both windows open. |
-| `run_linux.sh` | Linux computer | Computer-side watchdog. Monitors/restarts the remote service and displays status messages in the terminal. Requires `firetv-remapper.sh` to already be in `/sdcard/` on the Fire TV; this launcher does not upload it. |
-| `run_adb.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Simple launch, with no computer-side watchdog. Uploads the script, stops old instances, and starts the remote service in the background. The remapper itself writes the log on the Fire TV. |
-| `run_adb_autofind.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Launcher with Firetv Search on network, the same as the launcher above but search your firetv automatically.|
+| `run.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Simple launch, with no computer-side watchdog. Uploads the script, stops old instances, and starts the remote service in the background. The remapper itself writes the log on the Fire TV. |
+| `run_autofind.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Launcher with Firetv Search on network, the same as the launcher above but search your firetv automatically.|
 | `watchdog_adb.sh` | Termux on the Fire TV (or an environment with ADB) | Network-discovery watchdog that searches for Fire TVs and restarts the remapper. It is **not** the computer-side watchdog. Configure the subnet before use. |
 | `firetv-remapper.sh` | Fire TV | Main service that reads remote-control events and opens the configured apps. This is the file uploaded or started by the launchers. |
 
 
 ## Simple ADB launch (`run_adb.sh`)
 
-1. Open `run_adb.sh` in a text editor and change the `IP` variable near the top:
+1. Open `run.sh` in a text editor and change the `IP` variable near the top:
 
    ```bash
    IP="192.168.1.20:5555"
@@ -85,12 +81,12 @@ or see how to run using other methods:
 
    Use the Fire TV's current IP address and keep `:5555`.
 
-2. Place `run_adb.sh` and `firetv-remapper.sh` in the same folder.
+2. Place `run.sh` and `firetv-remapper.sh` in the same folder.
 3. Run it from a terminal:
 
    ```sh
-   chmod +x run_adb.sh   # needed only the first time on Linux/macOS
-   ./run_adb.sh
+   chmod +x run.sh   # needed only the first time on Linux/macOS
+   ./run.sh
    ```
 
 The launcher connects to the device, uploads `firetv-remapper.sh` to `/sdcard/firetv-remapper.sh`, stops old `firetv-remapper.sh` and `getevent` processes, and starts one instance in the background. It does not run a watchdog on the computer: after startup, the remote process continues without keeping the terminal open. To follow the log:
@@ -106,7 +102,7 @@ Replace the example IP with the address configured in the script. To stop the se
 adb -s 192.168.1.20:5555 shell 'pkill -9 -f firetv-remapper.sh; pkill -9 -f getevent'
 ```
 
-If you prefer, you can use the `run_adb_autofind.sh` script, which eliminates the need to change the IP address since it automatically searches for your Fire TV on the network; however, you must install the `nc` and `subnet` packages before running it.
+If you prefer, you can use the `run_autofind.sh` script, which eliminates the need to change the IP address since it automatically searches for your Fire TV on the network; however, you must install the `nc` and `subnet` packages before running it.
 
 ## Simple Watchdog using ADB (`watchdog_adb.sh`) - Linux/Termux/WSL
 
@@ -194,7 +190,7 @@ Para monitoramento contínuo de saúde, o `run.bat` no Windows ou `run_linux.sh`
 - ADB/Android Platform Tools instalados e disponíveis no PATH.
 - Depuração ADB ativada no Fire TV e autorização concedida para o computador.
 - Fire TV e computador na mesma rede quando a conexão for por Wi-Fi.
-- Para `run_adb.sh`, Bash. No Windows, use WSL ou Git Bash.
+- Para `run.sh`, Bash. No Windows, use WSL ou Git Bash.
 
 ## Como executar ( Windows / Linux / WSL ou Termux no Android )
 
@@ -222,10 +218,8 @@ Ou veja como executá-lo utilizando outros métodos:
 
 | Arquivo | Onde roda | O que faz |
 |---|---|---|
-| `run.bat` | Computador Windows | Watchdog do computador. Envia o script ao Fire TV, inicia/reinicia o serviço e abre uma segunda janela para acompanhar o log remoto. Deixe as janelas abertas. |
-| `run_linux.sh` | Computador Linux | Watchdog do computador. Monitora/reinicia o serviço remoto e mostra mensagens de status no terminal. Requer que `firetv-remapper.sh` já esteja em `/sdcard/` no Fire TV; este launcher não envia o arquivo. |
-| `run_adb.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Execução simples, sem watchdog no computador. Envia o script, encerra instâncias antigas e inicia o serviço remoto em segundo plano. O próprio remapper grava o log no Fire TV. |
-| `run_adb_autofind.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Lançador com pesquisa na Fire TV na rede, igual ao lançador acima, mas que pesquisa automaticamente o seu Fire TV.|
+| `run.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Execução simples, sem watchdog no computador. Envia o script, encerra instâncias antigas e inicia o serviço remoto em segundo plano. O próprio remapper grava o log no Fire TV. |
+| `run_autofind.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Lançador com pesquisa na Fire TV na rede, igual ao lançador acima, mas que pesquisa automaticamente o seu Fire TV.|
 | `watchdog_adb.sh` | Termux no Fire TV (ou ambiente com ADB) | Watchdog que procura Fire TVs na rede e reinicia o remapper. **Não é** o watchdog do computador. Configure a sub-rede antes de usar. |
 | `firetv-remapper.sh` | Fire TV | Serviço principal que lê eventos do controle e abre os aplicativos configurados. É este arquivo que os launchers enviam ou iniciam. |
 
@@ -238,9 +232,9 @@ adb devices
 
 O dispositivo deve aparecer como `device`. Se aparecer `unauthorized`, aceite a solicitação de depuração na tela do Fire TV. O IP pode mudar; consulte **Configurações > Meu Fire TV > Sobre > Rede**. Uma reserva DHCP no roteador ajuda a manter o mesmo endereço.
 
-## Execução simples com ADB (`run_adb.sh`)
+## Execução simples com ADB (`run.sh`)
 
-1. Abra `run_adb.sh` em um editor de texto e altere a variável `IP` logo no começo do arquivo:
+1. Abra `run.sh` em um editor de texto e altere a variável `IP` logo no começo do arquivo:
 
    ```bash
    IP="192.168.1.20:5555"
@@ -248,12 +242,12 @@ O dispositivo deve aparecer como `device`. Se aparecer `unauthorized`, aceite a 
 
    Use o IP atual do Fire TV, mantendo `:5555`.
 
-2. Deixe `run_adb.sh` e `firetv-remapper.sh` na mesma pasta.
+2. Deixe `run.sh` e `firetv-remapper.sh` na mesma pasta.
 3. Execute no terminal:
 
    ```sh
-   chmod +x run_adb.sh   # necessário apenas na primeira vez no Linux/macOS
-   ./run_adb.sh
+   chmod +x run.sh   # necessário apenas na primeira vez no Linux/macOS
+   ./run.sh
    ```
 
 O launcher conecta ao dispositivo, envia `firetv-remapper.sh` para `/sdcard/firetv-remapper.sh`, encerra processos antigos de `firetv-remapper.sh` e `getevent`, e inicia uma instância em segundo plano. Ele não mantém um watchdog no computador: depois de iniciado, o processo remoto continua sem ser necessário deixar o terminal aberto. Para acompanhar o log:
@@ -268,7 +262,7 @@ Troque o IP do exemplo pelo endereço configurado no script. Para parar manualme
 adb -s 192.168.1.20:5555 shell 'pkill -9 -f firetv-remapper.sh; pkill -9 -f getevent'
 ```
 
-se preferir pode usar a versão run_adb_autofind.sh que dispensa mudar o ip uma vez que ele procura automaticamente pelo seu firetv na rede, mas é necessário instalar nc e subnet package antes de rodar
+se preferir pode usar a versão run_autofind.sh que dispensa mudar o ip uma vez que ele procura automaticamente pelo seu firetv na rede, mas é necessário instalar nc e subnet package antes de rodar
 
 ## Personalização
 
