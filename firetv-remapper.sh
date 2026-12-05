@@ -1,28 +1,36 @@
 #!/system/bin/sh
-# Fire TV Remote Button Remapper - watchdog/recovery edition (Optimized)
-# Keep this file at /sdcard/firetv-remapper.sh and run with a shell
-# that has the same permissions as the original remapper.
+# Fire TV Remote Button Remapper - supervised edition
+# Keep this file at /sdcard/firetv-remapper.sh
+#
+#   sh /sdcard/firetv-remapper.sh          start (detaches; replaces a running copy)
+#   sh /sdcard/firetv-remapper.sh stop     stop
+#   sh /sdcard/firetv-remapper.sh status   show state
 
 BASE_DIR="/sdcard"
+TMP_DIR="/data/local/tmp"
+SCRIPT_PATH="$BASE_DIR/firetv-remapper.sh"
+SUP_PID_FILE="$BASE_DIR/firetv-remapper.supervisor.pid"
 PID_FILE="$BASE_DIR/firetv-remapper.pid"
+LISTENER_PID_FILE="$BASE_DIR/firetv-remapper.listener.pid"
 HEARTBEAT_FILE="$BASE_DIR/firetv-remapper.heartbeat"
+ALIVE_FILE="$BASE_DIR/firetv-remapper.alive"
 STATE_FILE="$BASE_DIR/firetv-remapper.state"
 LOCK_FILE="$BASE_DIR/firetv-remapper.lock"
-ALIVE_FILE="$BASE_DIR/firetv-remapper.alive"
-LISTENER_PID_FILE="$BASE_DIR/firetv-remapper.listener.pid"
-DISCOVERY_PID_FILE="$BASE_DIR/firetv-remapper.discovery.pid"
-EVENT_FILE="$BASE_DIR/firetv-remapper.event"
-DEVICES_FILE="$BASE_DIR/firetv-remapper.devices"
 DEVICE_PATH_FILE="$BASE_DIR/firetv-remapper.device"
-RESCAN_FILE="$BASE_DIR/firetv-remapper.rescan"
+DEVICES_FILE="$BASE_DIR/firetv-remapper.devices"
 BT_RETRY_FILE="$BASE_DIR/firetv-remapper.btretry"
-GUARD_FILE="$BASE_DIR/firetv-remapper.guard"
-GUARD_RETRY_FILE="$BASE_DIR/firetv-remapper.guard-retries"
-SCRIPT_PATH="$BASE_DIR/firetv-remapper.sh"
 LOG_FILE="$BASE_DIR/firetv-remapper.log"
+EVENTS="$TMP_DIR/firetv-remapper.events"
 LOG_TAG="firetv-remapper"
 REMOTE_NAME="Amazon Fire TV Remote"
 
+#my personal config
+#APP01_PACKAGE="org.smarttube.stable"
+#APP02_PACKAGE="com.colinet.boxv3"
+#APP03_PACKAGE="com.instantbits.cast.receiver"
+#APP04_PACKAGE="de.belu.appstarter"
+
+#default config
 APP01_PACKAGE="com.google.android.youtube.tv"
 APP02_PACKAGE="org.xbmc.kodi"
 APP03_PACKAGE="org.videolan.vlc"
@@ -38,187 +46,143 @@ TARGET_EVENT_NETFLIX="02e8"
 TARGET_EVENT_DISNEY="02ea"
 TARGET_EVENT_HULU="02eb"
 
-MAIN_PID=$$
+CMD_TIMEOUT=15      # max seconds for any system command
+STALE_LIMIT=60      # supervisor kills a worker silent for this long
+CHECK_EVERY=5       # power/device health check interval
+IDLE_REFRESH=600    # reopen an idle listener
+BT_MISSING=60       # remote missing this long (awake) before BT restart
+BT_COOLDOWN=600     # minimum time between BT restarts
+MAX_LOG_BYTES=200000
+DEBUG=1             # 1 = log every raw event (set 0 once it works)
+
+HAS_TIMEOUT=0
+timeout -s KILL 2 true >/dev/null 2>&1 && HAS_TIMEOUT=1
 
 log() {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [$LOG_TAG] $*"
+    SIZE=$(wc -c < "$LOG_FILE" 2>/dev/null)
+    if [ "${SIZE:-0}" -gt "$MAX_LOG_BYTES" ]; then
+        cp "$LOG_FILE" "$LOG_FILE.old" 2>/dev/null
+        : > "$LOG_FILE"
+    fi
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [$LOG_TAG] $*" >> "$LOG_FILE"
 }
 
-write_state() {
-    echo "$1" > "$STATE_FILE"
+now() { date +%s; }
+
+# Heartbeat comes only from the main loop, so a frozen loop looks dead.
+beat() {
+    T=$(now)
+    echo "$T" > "$HEARTBEAT_FILE"
+    echo "$T" > "$ALIVE_FILE"
 }
+
+run() {
+    beat
+    if [ "$HAS_TIMEOUT" = "1" ]; then
+        timeout -s KILL "$CMD_TIMEOUT" "$@"
+    else
+        "$@"
+    fi
+}
+
+write_state() { echo "$1" > "$STATE_FILE"; }
+
+read_num() {
+    V=$(cat "$1" 2>/dev/null)
+    case "$V" in ''|*[!0-9]*) V=0 ;; esac
+    echo "$V"
+}
+
+alive() {
+    [ "$1" -gt 1 ] 2>/dev/null || return 1
+    kill -0 "$1" 2>/dev/null || return 1
+    STAT=$(cat "/proc/$1/stat" 2>/dev/null)
+    STAT=${STAT##*) }
+    case "$STAT" in Z*) return 1 ;; esac
+    return 0
+}
+
+# Kill a PID from a file only if its command line matches (PIDs get reused).
+kill_from_file() {
+    P=$(read_num "$1")
+    alive "$P" || return 0
+    tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q "$2" || return 0
+    kill "$P" 2>/dev/null
+    N=0
+    while alive "$P" && [ "$N" -lt 20 ]; do sleep 0.2; N=$((N + 1)); done
+    alive "$P" && kill -9 "$P" 2>/dev/null
+    return 0
+}
+
+stop_all() {
+    kill_from_file "$SUP_PID_FILE" "firetv-remapper"
+    kill_from_file "$PID_FILE" "firetv-remapper"
+    kill_from_file "$LISTENER_PID_FILE" "getevent"
+    rm -f "$SUP_PID_FILE" "$PID_FILE" "$LISTENER_PID_FILE" "$ALIVE_FILE" \
+        "$HEARTBEAT_FILE" "$LOCK_FILE" "$DEVICE_PATH_FILE" "$EVENTS"
+}
+
+# ---------------------------------------------------------------- system
 
 is_device_awake() {
-    POWER_STATE=$(dumpsys power 2>/dev/null)
-    echo "$POWER_STATE" | grep -Eiq 'mWakefulness[=:][[:space:]]*(Awake|Dreaming)|mInteractive[=:][[:space:]]*true|Display Power:[[:space:]]*state=ON|mScreenOn[=:][[:space:]]*true' && return 0
-    if echo "$POWER_STATE" | grep -Eiq 'mWakefulness[=:][[:space:]]*(Asleep|Dozing)' &&
-       echo "$POWER_STATE" | grep -Eiq 'mInteractive[=:][[:space:]]*false|Display Power:[[:space:]]*state=OFF|mScreenOn[=:][[:space:]]*false'; then
+    POWER=$(run dumpsys power 2>/dev/null)
+    echo "$POWER" | grep -Eiq 'mWakefulness[=:][[:space:]]*(Awake|Dreaming)|mInteractive[=:][[:space:]]*true|Display Power:[[:space:]]*state=ON|mScreenOn[=:][[:space:]]*true' && return 0
+    if echo "$POWER" | grep -Eiq 'mWakefulness[=:][[:space:]]*(Asleep|Dozing)' &&
+       echo "$POWER" | grep -Eiq 'mInteractive[=:][[:space:]]*false|Display Power:[[:space:]]*state=OFF|mScreenOn[=:][[:space:]]*false'; then
         return 1
     fi
     return 0
 }
 
 keep_awake() {
-    settings put secure sleep_timeout 0 >/dev/null 2>&1
-    settings put global hdmi_control_auto_device_off_enabled 0 >/dev/null 2>&1
-    dumpsys deviceidle disable >/dev/null 2>&1
-    echo "$LOG_TAG" > /sys/power/wake_lock 2>/dev/null || true
-    log "Anti-sleep applied; sleep_timeout=$(settings get secure sleep_timeout 2>/dev/null), HDMI auto-off=$(settings get global hdmi_control_auto_device_off_enabled 2>/dev/null)"
+    run settings put secure sleep_timeout 0 >/dev/null 2>&1
+    run settings put global hdmi_control_auto_device_off_enabled 0 >/dev/null 2>&1
+    run dumpsys deviceidle disable >/dev/null 2>&1
+    log "Anti-sleep applied."
 }
 
-reconnect_bluetooth() {
-    NOW=$(date +%s)
-    PREV_RETRY=$(cat "$BT_RETRY_FILE" 2>/dev/null)
-    case "$PREV_RETRY" in ''|*[!0-9]*) PREV_RETRY=0 ;; esac
-    # Cooldown aumentado de 12s para 50s
-    [ $((NOW - PREV_RETRY)) -lt 50 ] && return 0
-    echo "$NOW" > "$BT_RETRY_FILE"
-    log "Restarting Bluetooth to recreate remote input node."
-    cmd bluetooth_manager disable >/dev/null 2>&1
-    sleep 1
-    if ! cmd bluetooth_manager enable >/dev/null 2>&1; then
-        settings put global bluetooth_on 0 >/dev/null 2>&1
-        sleep 1
-        settings put global bluetooth_on 1 >/dev/null 2>&1
-    fi
-    log "Bluetooth restart requested."
-}
-
-proc_state() {
-    [ -r "/proc/$1/stat" ] || return 1
-    STAT_LINE=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
-    STAT_REST=${STAT_LINE##*) }
-    set -- $STAT_REST
-    echo "$1"
-}
-
-pid_is_number() {
-    case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac
-}
-
-pid_is_our_child() {
-    CHILD="$1"
-    pid_is_number "$CHILD" || return 1
-    PPID_NOW=$(ps -o PPID= -p "$CHILD" 2>/dev/null | tr -d ' ')
-    [ "$PPID_NOW" = "$MAIN_PID" ]
-}
-
-unblock_getevent() {
-    echo 1 > "$RESCAN_FILE"
-    LP=$(cat "$LISTENER_PID_FILE" 2>/dev/null)
-    if pid_is_our_child "$LP"; then
-        kill "$LP" 2>/dev/null
-    fi
-    DP=$(cat "$DISCOVERY_PID_FILE" 2>/dev/null)
-    if pid_is_our_child "$DP"; then
-        kill "$DP" 2>/dev/null
+enable_bluetooth() {
+    if ! run cmd bluetooth_manager enable >/dev/null 2>&1; then
+        run settings put global bluetooth_on 1 >/dev/null 2>&1
     fi
 }
 
-stop_owned_getevent() {
-    LP=$(cat "$LISTENER_PID_FILE" 2>/dev/null)
-    if pid_is_our_child "$LP"; then
-        kill "$LP" 2>/dev/null
-        sleep 0.2
-        kill -9 "$LP" 2>/dev/null
-    fi
-    DP=$(cat "$DISCOVERY_PID_FILE" 2>/dev/null)
-    if pid_is_our_child "$DP"; then
-        kill "$DP" 2>/dev/null
-        sleep 0.2
-        kill -9 "$DP" 2>/dev/null
-    fi
-    rm -f "$LISTENER_PID_FILE" "$DISCOVERY_PID_FILE"
+restart_bluetooth() {
+    T=$(now)
+    LAST=$(read_num "$BT_RETRY_FILE")
+    [ $((T - LAST)) -ge 0 ] && [ $((T - LAST)) -lt "$BT_COOLDOWN" ] && return 0
+    echo "$T" > "$BT_RETRY_FILE"
+    log "Restarting Bluetooth."
+    BT_OFF=1
+    run cmd bluetooth_manager disable >/dev/null 2>&1
+    sleep 2
+    enable_bluetooth
+    BT_OFF=0
 }
 
-stop_previous_instance() {
-    OLD_PID=$(cat "$PID_FILE" 2>/dev/null)
-    if pid_is_number "$OLD_PID" && [ "$OLD_PID" != "$MAIN_PID" ]; then
-        log "Stopping previous instance PID $OLD_PID."
-        OLD_LP=$(cat "$LISTENER_PID_FILE" 2>/dev/null)
-        OLD_DP=$(cat "$DISCOVERY_PID_FILE" 2>/dev/null)
-        for P in "$OLD_LP" "$OLD_DP"; do
-            pid_is_number "$P" && kill "$P" 2>/dev/null
-        done
-        kill "$OLD_PID" 2>/dev/null
-        sleep 0.5
-        kill -9 "$OLD_PID" 2>/dev/null
-    fi
-    # Limpa qualquer getevent órfão no sistema sem matar o processo atual
-    pkill -9 -f "getevent" >/dev/null 2>&1
-
-    for pid in $(pgrep -f "firetv-remapper.sh"); do
-        if [ "$pid" != "$MAIN_PID" ]; then
-            log "Matando instância órfã anterior (PID: $pid)"
-            kill -9 "$pid" 2>/dev/null
-        fi
-    done
-
-    rm -f "$LISTENER_PID_FILE" "$DISCOVERY_PID_FILE" "$EVENT_FILE" "$ALIVE_FILE" "$GUARD_FILE"
-}
-
-pulse_worker() {
-    while [ -f "$PID_FILE" ] && [ "$(cat "$PID_FILE" 2>/dev/null)" = "$MAIN_PID" ]; do
-        date +%s > "$ALIVE_FILE"
-        sleep 1
-    done
-}
-
-cleanup() {
-    CURRENT_PID=$(cat "$PID_FILE" 2>/dev/null)
-    if [ "$CURRENT_PID" = "$MAIN_PID" ]; then
-        log "Stopping service and owned workers."
-        stop_owned_getevent
-        [ -n "$PULSE_PID" ] && kill "$PULSE_PID" 2>/dev/null
-        [ -n "$SLEEP_GUARD_PID" ] && kill "$SLEEP_GUARD_PID" 2>/dev/null
-        [ -n "$LISTENER_GUARD_PID" ] && kill "$LISTENER_GUARD_PID" 2>/dev/null
-        write_state "STOPPED"
-        rm -f "$ALIVE_FILE" "$HEARTBEAT_FILE" "$PID_FILE" "$LOCK_FILE" \
-            "$LISTENER_PID_FILE" "$DISCOVERY_PID_FILE" "$EVENT_FILE" "$DEVICES_FILE" \
-            "$DEVICE_PATH_FILE" "$RESCAN_FILE" "$BT_RETRY_FILE" "$GUARD_FILE" "$GUARD_RETRY_FILE"
-    fi
-    exit 0
-}
-
-stop_previous_instance
-echo "$MAIN_PID" > "$PID_FILE"
-write_state "STARTING"
-trap cleanup INT TERM HUP EXIT
+close_venezia() { run am force-stop com.amazon.venezia >/dev/null 2>&1; }
 
 closeapps() {
-    am force-stop "$APP01_PACKAGE" >/dev/null 2>&1
-    am force-stop "$APP02_PACKAGE" >/dev/null 2>&1
-    am force-stop "$APP03_PACKAGE" >/dev/null 2>&1
-    am force-stop "$APP04_PACKAGE" >/dev/null 2>&1
-    am force-stop "$PRIME_PACKAGE" >/dev/null 2>&1
-    am force-stop "$NETFLIX_PACKAGE" >/dev/null 2>&1
-    am force-stop "$HULU_PACKAGE" >/dev/null 2>&1
-    am force-stop "$DISNEY_PACKAGE" >/dev/null 2>&1
-    am force-stop "com.amazon.venezia" >/dev/null 2>&1
+    for APP in "$APP01_PACKAGE" "$APP02_PACKAGE" "$APP03_PACKAGE" "$APP04_PACKAGE" \
+        "$PRIME_PACKAGE" "$NETFLIX_PACKAGE" "$HULU_PACKAGE" "$DISNEY_PACKAGE" \
+        com.amazon.venezia; do
+        run am force-stop "$APP" >/dev/null 2>&1
+    done
 }
 
-close_venezia() {
-    am force-stop "com.amazon.venezia" >/dev/null 2>&1
+launch_app() {
+    sleep 1
+    closeapps
+    run monkey -p "$1" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 ||
+        log "Failed to open $1."
 }
 
-close_venezia
-log "Amazon Appstore force-stopped."
-keep_awake
-
-# Parse getevent -i and select remote by device name
-DET_CUR=""
-DET_MATCH=0
-DET_HASKEYS=0
-DET_IN_KEY=0
-DET_FIRST=""
-DET_BEST=""
+# ---------------------------------------------------------------- device
 
 det_flush() {
     if [ "$DET_MATCH" = "1" ] && [ -n "$DET_CUR" ]; then
         [ -z "$DET_FIRST" ] && DET_FIRST="$DET_CUR"
-        if [ "$DET_HASKEYS" = "1" ] && [ -z "$DET_BEST" ]; then
-            DET_BEST="$DET_CUR"
-        fi
+        [ "$DET_HASKEYS" = "1" ] && [ -z "$DET_BEST" ] && DET_BEST="$DET_CUR"
     fi
 }
 
@@ -232,300 +196,257 @@ find_target_device() {
     DET_CUR=""; DET_MATCH=0; DET_HASKEYS=0; DET_IN_KEY=0
     DET_FIRST=""; DET_BEST=""
     CR=$(printf '\r')
-    rm -f "$DEVICES_FILE"
-    getevent -i > "$DEVICES_FILE" 2>&1 &
-    GEPID=$!
-    echo "$GEPID" > "$DISCOVERY_PID_FILE"
-    N=0
-    while kill -0 "$GEPID" 2>/dev/null && [ "$N" -lt 15 ]; do
-        sleep 0.2
-        N=$((N + 1))
-    done
-    if kill -0 "$GEPID" 2>/dev/null; then
-        log "getevent -i discovery timeout; terminating PID $GEPID." >&2
-        kill "$GEPID" 2>/dev/null
-        sleep 0.2
-        kill -9 "$GEPID" 2>/dev/null
-    fi
-    wait "$GEPID" 2>/dev/null
-    rm -f "$DISCOVERY_PID_FILE"
-
-    while IFS= read -r LINE || [ -n "$LINE" ]; do
-        LINE=${LINE%"$CR"}
-        case "$LINE" in
-            "add device "*) det_flush; DET_CUR=${LINE##* }; DET_MATCH=0; DET_HASKEYS=0; DET_IN_KEY=0 ;;
+    run getevent -i > "$DEVICES_FILE" 2>&1
+    while IFS= read -r L || [ -n "$L" ]; do
+        L=${L%"$CR"}
+        case "$L" in
+            "add device "*) det_flush; DET_CUR=${L##* }; DET_MATCH=0; DET_HASKEYS=0; DET_IN_KEY=0 ;;
             *"name:"*"$REMOTE_NAME"*) DET_MATCH=1 ;;
-            *"KEY (0001):"*) DET_IN_KEY=1; det_check_keys "$LINE" ;;
+            *"KEY (0001):"*) DET_IN_KEY=1; det_check_keys "$L" ;;
             *"):"*) DET_IN_KEY=0 ;;
-            *) [ "$DET_IN_KEY" = "1" ] && det_check_keys "$LINE" ;;
+            *) [ "$DET_IN_KEY" = "1" ] && det_check_keys "$L" ;;
         esac
     done < "$DEVICES_FILE"
     det_flush
-    [ -n "$DET_BEST" ] && echo "$DET_BEST" || echo "$DET_FIRST"
+    FOUND=${DET_BEST:-$DET_FIRST}
 }
 
-debug_dump() {
-    DBG_GE="$BASE_DIR/firetv-remapper.debug.getevent"
-    getevent -i > "$DBG_GE" 2>&1 &
-    DGPID=$!
-    N=0
-    while kill -0 "$DGPID" 2>/dev/null && [ "$N" -lt 10 ]; do
-        sleep 0.2
-        N=$((N + 1))
-    done
-    kill "$DGPID" 2>/dev/null
-    wait "$DGPID" 2>/dev/null
-    {
-        echo "== $(date)"
-        echo "== id"; id
-        echo "== PATH"; echo "$PATH"
-        echo "== state"; cat "$STATE_FILE" 2>/dev/null
-        echo "== device"; cat "$DEVICE_PATH_FILE" 2>/dev/null
-        echo "== getevent -i"; head -40 "$DBG_GE" 2>/dev/null
-    } > "$BASE_DIR/firetv-remapper.debug" 2>&1
+node_id() { stat -c %i "$1" 2>/dev/null; }
+
+# ---------------------------------------------------------------- listener
+
+# One event per getevent run: it flushes its output when it exits.
+spawn_getevent() {
+    getevent -t -c 1 "$DEVICE" > "$EVENTS" 2>/dev/null &
+    LISTENER=$!
+    echo "$LISTENER" > "$LISTENER_PID_FILE"
 }
 
-launch_app() {
-    PACKAGE="$1"
-    sleep 1
-    closeapps
-    monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-}
-
-sleep_guard_worker() {
-    LAST_POWER_STATE=""
-    while [ -f "$PID_FILE" ] && [ "$(cat "$PID_FILE" 2>/dev/null)" = "$MAIN_PID" ]; do
-        if is_device_awake; then
-            if [ "$LAST_POWER_STATE" = "SLEEPING" ]; then
-                CUR_STATE=$(cat "$STATE_FILE" 2>/dev/null)
-                SAVED_DEV=$(cat "$DEVICE_PATH_FILE" 2>/dev/null)
-                log "Fire TV woke up (state=$CUR_STATE); refreshing getevent descriptor."
-                close_venezia
-                keep_awake
-                case "$CUR_STATE" in
-                    WAITING_DEVICE|RECOVERING_DEVICE)
-                        reconnect_bluetooth
-                        unblock_getevent
-                        ;;
-                    *)
-                        if [ -n "$SAVED_DEV" ] && [ ! -e "$SAVED_DEV" ]; then
-                            reconnect_bluetooth
-                        fi
-                        unblock_getevent
-                        ;;
-                esac
-            fi
-            LAST_POWER_STATE="AWAKE"
-        else
-            if [ "$LAST_POWER_STATE" != "SLEEPING" ]; then
-                log "Display off; keeping listener alive."
-                keep_awake
-            fi
-            LAST_POWER_STATE="SLEEPING"
-        fi
-        sleep 2
-    done
-}
-
-# Periodic Health Check & Recovery Guard (Every 10s check + 10m idle descriptor refresh)
-listener_guard_worker() {
-    LAST_RECOVERY=0
-    LAST_REFRESH=$(date +%s)
-    BAD_COUNT=0
-    while [ -f "$PID_FILE" ] && [ "$(cat "$PID_FILE" 2>/dev/null)" = "$MAIN_PID" ]; do
-        date +%s > "$GUARD_FILE"
-        CUR_STATE=$(cat "$STATE_FILE" 2>/dev/null)
-        LP=$(cat "$LISTENER_PID_FILE" 2>/dev/null)
-        DEV=$(cat "$DEVICE_PATH_FILE" 2>/dev/null)
-        NOW=$(date +%s)
-
-        FAIL=0
-        if [ "$CUR_STATE" = "MONITORING" ]; then
-            if ! pid_is_number "$LP" || ! kill -0 "$LP" 2>/dev/null; then
-                log "Guard (10s check): listener PID missing/dead."
-                FAIL=1
-            else
-                PST=$(proc_state "$LP")
-                case "$PST" in
-                    Z|T) log "Guard (10s check): listener PID $LP has abnormal state $PST."; FAIL=1 ;;
-                esac
-            fi
-
-            if [ -n "$DEV" ] && [ ! -e "$DEV" ]; then
-                log "Guard (10s check): input node $DEV disappeared."
-                FAIL=1
-            elif [ -n "$DEV" ]; then
-                CURRENT_ACTIVE_DEV=$(find_target_device)
-                if [ -n "$CURRENT_ACTIVE_DEV" ] && [ "$CURRENT_ACTIVE_DEV" != "$DEV" ]; then
-                    log "Guard (10s check): remote node changed ($DEV -> $CURRENT_ACTIVE_DEV)!"
-                    FAIL=2
-                fi
-            fi
-
-            if [ "$FAIL" -eq 0 ] && is_device_awake && [ $((NOW - LAST_REFRESH)) -ge 600 ]; then
-                LAST_HB=$(cat "$HEARTBEAT_FILE" 2>/dev/null)
-                case "$LAST_HB" in ''|*[!0-9]*) LAST_HB=0 ;; esac
-                if [ $((NOW - LAST_HB)) -ge 600 ] && [ ! -f "$LOCK_FILE" ]; then
-                    log "Guard: 10m idle while awake; silently refreshing getevent listener."
-                    LAST_REFRESH=$NOW
-                    unblock_getevent
-                fi
-            fi
-        fi
-
-        if [ "$FAIL" = "2" ]; then
-            BAD_COUNT=2
-        elif [ "$FAIL" = "1" ]; then
-            BAD_COUNT=$((BAD_COUNT + 1))
-        else
-            BAD_COUNT=0
-        fi
-
-        # Agora exige BAD_COUNT >= 2 e só chama BT depois de mais tentativas
-        if [ "$BAD_COUNT" -ge 2 ] && [ $((NOW - LAST_RECOVERY)) -ge 10 ]; then
-            LAST_RECOVERY=$NOW
-            LAST_REFRESH=$NOW
-            BAD_COUNT=0
-            log "Guard (10s check): executing light recovery (unblock + rescan)."
-            echo 1 > "$RESCAN_FILE"
-            if pid_is_our_child "$LP"; then
-                kill "$LP" 2>/dev/null
-                sleep 0.3
-                kill -9 "$LP" 2>/dev/null
-            fi
-
-            GR=$(cat "$GUARD_RETRY_FILE" 2>/dev/null)
-            case "$GR" in ''|*[!0-9]*) GR=0 ;; esac
-            GR=$((GR + 1))
-            echo "$GR" > "$GUARD_RETRY_FILE"
-
-            # Só reinicia Bluetooth depois de 7 falhas de recovery sem nenhum evento
-            if [ "$GR" -ge 7 ]; then
-                echo 0 > "$GUARD_RETRY_FILE"
-                log "Guard: 7 consecutive failures → restarting Bluetooth."
-                reconnect_bluetooth
-            fi
-        fi
-
-        sleep 10
-    done
-}
-
-pulse_worker &
-PULSE_PID=$!
-sleep_guard_worker &
-SLEEP_GUARD_PID=$!
-listener_guard_worker &
-LISTENER_GUARD_PID=$!
-
-TARGET_DEVICE=""
-DEVICE_SCAN_COUNT=0
-write_state "WAITING_DEVICE"
-log "Service started; waiting for remote: $REMOTE_NAME"
-
-while [ -f "$PID_FILE" ] && [ "$(cat "$PID_FILE" 2>/dev/null)" = "$MAIN_PID" ]; do
-    date +%s > "$HEARTBEAT_FILE"
-
-    if [ -f "$RESCAN_FILE" ]; then
-        rm -f "$RESCAN_FILE"
-        TARGET_DEVICE=""
-        log "Rescan requested."
+start_listener() {
+    if ! : > "$EVENTS"; then
+        log "ERROR: cannot write $EVENTS."
+        return 1
     fi
-
-    if [ -z "$TARGET_DEVICE" ] || [ ! -e "$TARGET_DEVICE" ]; then
-        write_state "WAITING_DEVICE"
-        TARGET_DEVICE=$(find_target_device)
-        if [ -z "$TARGET_DEVICE" ]; then
-            DEVICE_SCAN_COUNT=$((DEVICE_SCAN_COUNT + 1))
-            if [ "$DEVICE_SCAN_COUNT" -eq 1 ] || [ $((DEVICE_SCAN_COUNT % 15)) -eq 0 ]; then
-                log "Remote not found; rescanning. See firetv-remapper.debug."
-                debug_dump
-            fi
-            if [ "$DEVICE_SCAN_COUNT" -eq 20 ] || [ $((DEVICE_SCAN_COUNT % 50)) -eq 0 ]; then
-                is_device_awake && reconnect_bluetooth
-            fi
-            sleep 0.5
-            continue
-        fi
-        DEVICE_SCAN_COUNT=0
-        echo "$TARGET_DEVICE" > "$DEVICE_PATH_FILE"
-        log "Remote detected at $TARGET_DEVICE."
-    fi
-
-    rm -f "$EVENT_FILE"
+    spawn_getevent
+    NODE=$(node_id "$DEVICE")
+    STARTED=$(now)
+    LAST_EVENT=$STARTED
+    TICK=0
     write_state "MONITORING"
-    getevent -t -c 1 "$TARGET_DEVICE" > "$EVENT_FILE" 2>/dev/null &
-    LISTENER_PID=$!
-    echo "$LISTENER_PID" > "$LISTENER_PID_FILE"
+}
 
-    # Vigia de segurança: impede que o wait fique preso caso o getevent congele no kernel
-    (
-        sleep 300
-        if kill -0 "$LISTENER_PID" 2>/dev/null; then
-            kill -9 "$LISTENER_PID" 2>/dev/null
-        fi
-    ) >/dev/null 2>&1 &
-    WATCHDOG_PID=$!
-
-    wait "$LISTENER_PID" 2>/dev/null
-    kill "$WATCHDOG_PID" 2>/dev/null
-    rm -f "$LISTENER_PID_FILE"
-
-    LINE=$(cat "$EVENT_FILE" 2>/dev/null)
-    rm -f "$EVENT_FILE"
-
-    if [ -f "$RESCAN_FILE" ]; then
-        rm -f "$RESCAN_FILE"
-        TARGET_DEVICE=""
-        rm -f "$DEVICE_PATH_FILE"
-        write_state "RECOVERING_DEVICE"
+stop_listener() {
+    if [ -n "$LISTENER" ]; then
+        kill "$LISTENER" 2>/dev/null
         sleep 0.2
-        continue
+        alive "$LISTENER" && kill -9 "$LISTENER" 2>/dev/null
+        wait "$LISTENER" 2>/dev/null
+        LISTENER=""
     fi
+    rm -f "$LISTENER_PID_FILE" "$EVENTS"
+}
 
-    if [ -z "$LINE" ]; then
-        if [ ! -e "$TARGET_DEVICE" ]; then
-            TARGET_DEVICE=""
-            rm -f "$DEVICE_PATH_FILE"
-        fi
-        write_state "RECOVERING_DEVICE"
-        sleep 0.3
-        continue
+# Ignore repeats of the same button within 2s (event timestamps).
+is_repeat() {
+    TS=${LINE#*\[}
+    TS=${TS%%.*}
+    TS=${TS##* }
+    case "$TS" in ''|*[!0-9]*) return 1 ;; esac
+    if [ "$1" = "$LAST_ACTION" ] && [ $((TS - LAST_TS)) -lt 2 ]; then
+        LAST_TS=$TS
+        return 0
     fi
+    LAST_ACTION=$1
+    LAST_TS=$TS
+    return 1
+}
 
-    rm -f "$GUARD_RETRY_FILE"
-    log "EVENTO BRUTO: [$LINE]"
+open_button() {
+    is_repeat "$1" && return 0
+    touch "$LOCK_FILE"; write_state "HANDLING_$1"
+    log "$1 button; opening $2."
+    launch_app "$2"
+    rm -f "$LOCK_FILE"; write_state "MONITORING"
+}
+
+handle_event() {
+    [ "$DEBUG" = "1" ] && log "EVENT: [$LINE]"
     case "$LINE" in
-        *" 0001 $TARGET_EVENT_PRIMEVIDEO 00000001"*)
-            touch "$LOCK_FILE"; write_state "HANDLING_PRIMEVIDEO"
-            log "Prime Video button; opening $APP01_PACKAGE."
-            launch_app "$APP01_PACKAGE"; rm -f "$LOCK_FILE"
-            ;;
-        *" 0001 $TARGET_EVENT_NETFLIX 00000001"*)
-            touch "$LOCK_FILE"; write_state "HANDLING_NETFLIX"
-            log "Netflix button; opening $APP02_PACKAGE."
-            launch_app "$APP02_PACKAGE"; rm -f "$LOCK_FILE"
-            ;;
-        *" 0001 $TARGET_EVENT_DISNEY 00000001"*)
-            touch "$LOCK_FILE"; write_state "HANDLING_DISNEY"
-            log "Disney+ button; opening $APP03_PACKAGE."
-            launch_app "$APP03_PACKAGE"; rm -f "$LOCK_FILE"
-            ;;
-        *" 0001 $TARGET_EVENT_HULU 00000001"*)
-            touch "$LOCK_FILE"; write_state "HANDLING_HULU"
-            log "Hulu button; opening $APP04_PACKAGE."
-            launch_app "$APP04_PACKAGE"; rm -f "$LOCK_FILE"
-            ;;
+        *" 0001 $TARGET_EVENT_PRIMEVIDEO 00000001"*) open_button PRIMEVIDEO "$APP01_PACKAGE" ;;
+        *" 0001 $TARGET_EVENT_NETFLIX 00000001"*) open_button NETFLIX "$APP02_PACKAGE" ;;
+        *" 0001 $TARGET_EVENT_DISNEY 00000001"*) open_button DISNEY "$APP03_PACKAGE" ;;
+        *" 0001 $TARGET_EVENT_HULU 00000001"*) open_button HULU "$APP04_PACKAGE" ;;
         *" 0004 0004 000c008d"*)
+            is_repeat LIVE_TV && return 0
             touch "$LOCK_FILE"; write_state "HANDLING_LIVE_TV"
-            log "Live TV event; closing Live TV and opening RecentDeepLinkActivityDI."
-            am force-stop com.amazon.tv.livetv >/dev/null 2>&1
+            log "Live TV button; opening RecentDeepLinkActivity."
+            run am force-stop com.amazon.tv.livetv >/dev/null 2>&1
             closeapps
-            am start -n com.amazon.tv.launcher/.deeplink.activity.RecentDeepLinkActivityDI >/dev/null 2>&1
-            rm -f "$LOCK_FILE"
-            am force-stop com.amazon.tv.livetv >/dev/null 2>&1
+            run am start -n com.amazon.tv.launcher/.deeplink.activity.RecentDeepLinkActivityDI >/dev/null 2>&1
+            run am force-stop com.amazon.tv.livetv >/dev/null 2>&1
+            rm -f "$LOCK_FILE"; write_state "MONITORING"
             ;;
     esac
-done
+}
 
-exit 0
+# ---------------------------------------------------------------- worker
+
+worker_exit() {
+    stop_listener
+    [ "$BT_OFF" = "1" ] && enable_bluetooth
+    rm -f "$LOCK_FILE"
+}
+
+worker() {
+    echo $$ > "$PID_FILE"
+    trap 'exit 0' INT TERM
+    trap worker_exit EXIT
+    write_state "STARTING"
+    rm -f "$LOCK_FILE"
+    BT_OFF=0; LISTENER=""; DEVICE=""; LAST_ACTION=""; LAST_TS=0
+    enable_bluetooth      # in case a previous copy died mid-restart
+    close_venezia
+    keep_awake
+    AWAKE=1; LAST_CHECK=0; MISSING_SINCE=$(now); FAILS=0
+    log "Worker started; waiting for $REMOTE_NAME."
+
+    while :; do
+        # Handle events first; housekeeping runs about every second.
+        if [ -n "$LISTENER" ]; then
+            if [ ! -s "$EVENTS" ] && kill -0 "$LISTENER" 2>/dev/null && [ "$TICK" -lt 20 ]; then
+                sleep 0.05
+                TICK=$((TICK + 1))
+                continue
+            fi
+            if [ -s "$EVENTS" ] || ! alive "$LISTENER"; then
+                wait "$LISTENER" 2>/dev/null
+                LINE=""
+                read -r LINE < "$EVENTS"
+                if [ -n "$LINE" ]; then
+                    spawn_getevent          # listen again before acting
+                    LAST_EVENT=$(now)
+                    FAILS=0
+                    handle_event
+                    [ "$TICK" -lt 20 ] && continue
+                else
+                    log "Listener died."
+                    [ $(( $(now) - STARTED )) -lt 10 ] && FAILS=$((FAILS + 1))
+                    stop_listener
+                    MISSING_SINCE=$(now)
+                    write_state "RECOVERING_DEVICE"
+                    if [ "$FAILS" -ge 7 ]; then
+                        FAILS=0
+                        restart_bluetooth
+                    fi
+                    sleep 1
+                fi
+            fi
+            TICK=0
+        fi
+
+        beat
+        T=$(now)
+
+        if [ $((T - LAST_CHECK)) -ge "$CHECK_EVERY" ] || [ "$T" -lt "$LAST_CHECK" ]; then
+            LAST_CHECK=$T
+            if is_device_awake; then
+                if [ "$AWAKE" = "0" ]; then
+                    log "Woke up; reopening listener."
+                    close_venezia
+                    keep_awake
+                    stop_listener
+                    MISSING_SINCE=$((T - BT_MISSING + 15))
+                fi
+                AWAKE=1
+            else
+                [ "$AWAKE" = "1" ] && { log "Display off."; keep_awake; }
+                AWAKE=0
+            fi
+
+            if [ -n "$LISTENER" ]; then
+                if [ ! -e "$DEVICE" ] || [ "$(node_id "$DEVICE")" != "$NODE" ]; then
+                    log "Input node removed or recreated."
+                    stop_listener
+                    MISSING_SINCE=$T
+                elif [ $((T - LAST_EVENT)) -ge "$IDLE_REFRESH" ]; then
+                    stop_listener
+                fi
+            fi
+        fi
+
+        if [ -z "$LISTENER" ]; then
+            write_state "WAITING_DEVICE"
+            find_target_device
+            DEVICE=$FOUND
+            if [ -z "$DEVICE" ] || [ ! -e "$DEVICE" ]; then
+                if [ "$AWAKE" = "1" ] && [ $((T - MISSING_SINCE)) -ge "$BT_MISSING" ]; then
+                    restart_bluetooth
+                    MISSING_SINCE=$(now)
+                fi
+                sleep 1
+                continue
+            fi
+            echo "$DEVICE" > "$DEVICE_PATH_FILE"
+            start_listener || { sleep 5; continue; }
+            log "Listening on $DEVICE."
+        fi
+    done
+}
+
+# ---------------------------------------------------------------- supervisor
+
+supervisor_exit() {
+    kill_from_file "$PID_FILE" "firetv-remapper"
+    kill_from_file "$LISTENER_PID_FILE" "getevent"
+    rm -f "$SUP_PID_FILE" "$PID_FILE" "$ALIVE_FILE" "$HEARTBEAT_FILE" "$EVENTS"
+    write_state "STOPPED"
+}
+
+supervisor() {
+    trap '' HUP
+    trap 'exit 0' INT TERM
+    trap supervisor_exit EXIT
+    echo $$ > "$SUP_PID_FILE"
+    log "Supervisor started (PID $$)."
+    while :; do
+        beat
+        sh "$SCRIPT_PATH" worker &
+        W=$!
+        while alive "$W"; do
+            sleep 5 &
+            wait $!
+            AGE=$(( $(now) - $(read_num "$HEARTBEAT_FILE") ))
+            if [ "$AGE" -gt "$STALE_LIMIT" ] && alive "$W"; then
+                log "Worker frozen for ${AGE}s; killing."
+                kill -9 "$W" 2>/dev/null
+            fi
+        done
+        wait "$W" 2>/dev/null
+        log "Worker exited; restarting in 3s."
+        kill_from_file "$LISTENER_PID_FILE" "getevent"
+        sleep 3
+    done
+}
+
+# ---------------------------------------------------------------- entry
+
+case "$1" in
+    supervise) supervisor ;;
+    worker) trap '' HUP; worker ;;
+    stop) stop_all; write_state "STOPPED"; echo "Stopped." ;;
+    status)
+        echo "state=$(cat "$STATE_FILE" 2>/dev/null)"
+        echo "supervisor=$(cat "$SUP_PID_FILE" 2>/dev/null) worker=$(cat "$PID_FILE" 2>/dev/null)"
+        echo "heartbeat_age=$(( $(now) - $(read_num "$HEARTBEAT_FILE") ))s"
+        ;;
+    *)
+        stop_all
+        if command -v setsid >/dev/null 2>&1; then
+            setsid sh "$SCRIPT_PATH" supervise </dev/null >>"$LOG_FILE" 2>&1 &
+        else
+            nohup sh "$SCRIPT_PATH" supervise </dev/null >>"$LOG_FILE" 2>&1 &
+        fi
+        sleep 1
+        echo "Started."
+        ;;
+esac
