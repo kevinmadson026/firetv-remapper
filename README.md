@@ -71,7 +71,7 @@ or see how to run using other methods:
 | `firetv-remapper.sh` | Fire TV | Main service that reads remote-control events and opens the configured apps. This is the file uploaded or started by the launchers. |
 
 
-## Simple ADB launch (`run_adb.sh`)
+## Simple ADB launch (`run.sh`)
 
 1. Open `run.sh` in a text editor and change the `IP` variable near the top:
 
@@ -183,7 +183,7 @@ Utilitário para remapear os botões dedicados do controle do Fire TV para abrir
 
 O `firetv-remapper.sh` roda no Fire TV e escuta os eventos do controle remoto. Quando detecta o pressionamento de um botão configurado, fecha o aplicativo original e abre o aplicativo associado àquele botão. O ADB é usado para transferir o script, iniciar o serviço e consultar o estado e o log.
 
-Para monitoramento contínuo de saúde, o `run.bat` no Windows ou `run_linux.sh` no Linux permanece aberto no computador e pode reiniciar o serviço remoto se necessário. No modo simples ADB, o `run_adb.sh` inicia o serviço em segundo plano sem watchdog no computador; consulte o log no Fire TV quando precisar verificar o funcionamento.
+Para monitoramento contínuo de saúde, o `run.bat` no Windows ou `run_linux.sh` no Linux permanece aberto no computador e pode reiniciar o serviço remoto se necessário. No modo simples ADB, o `run.sh` inicia o serviço em segundo plano sem watchdog no computador; consulte o log no Fire TV quando precisar verificar o funcionamento.
 
 ## Requisitos
 
