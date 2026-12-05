@@ -142,8 +142,10 @@ App package names can be listed, for example, with `adb -s FIRE_TV_IP:5555 shell
 
 If you want to know the package name of an app that is currently running:
 
-`adb connect FIRETV_IP:5555` if not connected yet
-`adb -s FIRETV_IP:5555 shell dumpsys window windows | grep -E “mCurrentFocus|mFocusedApp”`
+```sh
+adb connect FIRETV_IP:5555`
+adb -s FIRETV_IP:5555 shell dumpsys window windows | grep -E “mCurrentFocus|mFocusedApp”
+```
 
 ## Status and troubleshooting
 
