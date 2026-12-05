@@ -299,7 +299,7 @@ adb -s 192.168.1.20:5555 shell 'pkill -9 -f firetv-remapper.sh; pkill -9 -f gete
 
 se preferir pode usar a versão run_adb_autofind.sh que dispensa mudar o ip uma vez que ele procura automaticamente pelo seu firetv na rede, mas é necessário instalar nc e subnet package antes de rodar
 
-## Watchdogs ( Opcional )
+## Watchdogs ( Opcional e obsoleto)
 
 watchdogs são scripts que monitoram constantemente para que tudo funcione corretamente o tempo todo, eu eliminei a necessidade deles na versão mais recente, mas deixei eles no projeto caso alguém queira, veja como usar:
 
