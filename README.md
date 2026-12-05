@@ -74,7 +74,6 @@ or see how to run using other methods:
 | `run_adb_autofind.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Launcher with Firetv Search on network, the same as the launcher above but search your firetv automatically.|
 | `watchdog_adb.sh` | Termux on the Fire TV (or an environment with ADB) | Network-discovery watchdog that searches for Fire TVs and restarts the remapper. It is **not** the computer-side watchdog. Configure the subnet before use. |
 | `firetv-remapper.sh` | Fire TV | Main service that reads remote-control events and opens the configured apps. This is the file uploaded or started by the launchers. |
-| `log_watchdog.bat` | Windows, launched by `run.bat` | Helper window that reconnects and displays the remote log stream. Do not run it instead of `run.bat`. |
 
 
 ## Simple ADB launch (`run_adb.sh`)
@@ -254,7 +253,6 @@ Ou veja como executá-lo utilizando outros métodos:
 | `run_adb_autofind.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Lançador com pesquisa na Fire TV na rede, igual ao lançador acima, mas que pesquisa automaticamente o seu Fire TV.|
 | `watchdog_adb.sh` | Termux no Fire TV (ou ambiente com ADB) | Watchdog que procura Fire TVs na rede e reinicia o remapper. **Não é** o watchdog do computador. Configure a sub-rede antes de usar. |
 | `firetv-remapper.sh` | Fire TV | Serviço principal que lê eventos do controle e abre os aplicativos configurados. É este arquivo que os launchers enviam ou iniciam. |
-| `log_watchdog.bat` | Windows, chamado por `run.bat` | Janela auxiliar que reconecta e exibe o fluxo do log remoto. Não execute como substituto do `run.bat`. |
 
 Verifique a conexão com:
 
