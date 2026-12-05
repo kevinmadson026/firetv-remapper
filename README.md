@@ -12,11 +12,15 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
   
 - **Default button mappings:**
   Prime Video opens YouTube (`com.google.android.youtube.tv`);
+  
   Netflix opens Kodi
 ( `org.xbmc.kodi`);
+
   Disney+ opens VLC
 (`org.videolan.vlc`);
+
   Hulu opens Downloader (`com.esaba.downloader`);
+  
   and the TV button opens Recent Apps.
 
 ## How It Works
