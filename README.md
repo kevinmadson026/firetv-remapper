@@ -18,7 +18,6 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 (`org.videolan.vlc`);
   Hulu opens Downloader (`com.esaba.downloader`);
   and the TV button opens Recent Apps.
-  
 
 ## How It Works
 
@@ -184,8 +183,6 @@ Utilitário para remapear os botões dedicados do controle do Fire TV para abrir
 -  Hulu abre o Downloader (`com.esaba.downloader`);
 -  e o botão TV abre os "Aplicativos recentes".
 
-- **Monitoramento keep-alive opcional:** O watchdog do computador, no Windows ou Linux, pode monitorar o serviço por ADB e reiniciá-lo se parar de responder. O modo simples `run_adb.sh` não mantém um watchdog rodando no computador.
-
 ## Como funciona
 
 O `firetv-remapper.sh` roda no Fire TV e escuta os eventos do controle remoto. Quando detecta o pressionamento de um botão configurado, fecha o aplicativo original e abre o aplicativo associado àquele botão. O ADB é usado para transferir o script, iniciar o serviço e consultar o estado e o log.
@@ -272,37 +269,6 @@ adb -s 192.168.1.20:5555 shell 'pkill -9 -f firetv-remapper.sh; pkill -9 -f gete
 ```
 
 se preferir pode usar a versão run_adb_autofind.sh que dispensa mudar o ip uma vez que ele procura automaticamente pelo seu firetv na rede, mas é necessário instalar nc e subnet package antes de rodar
-
-## Watchdogs ( Opcional e obsoleto)
-
-watchdogs são scripts que monitoram constantemente para que tudo funcione corretamente o tempo todo, eu eliminei a necessidade deles na versão mais recente, mas deixei eles no projeto caso alguém queira, veja como usar:
-
-### Windows
-
-Edite `IP_ADDRESS` no início de `run.bat` para o IP atual, no formato `192.168.1.20:5555`, e execute `run.bat`. Ele envia o script local, prepara o arquivo de log, inicia o serviço e mantém verificações de saúde. O launcher abre duas janelas: a janela principal do watchdog e a janela auxiliar do log (`log_watchdog.bat`). Mantenha ambas abertas enquanto quiser que o watchdog do computador monitore e recupere o serviço.
-
-### Linux
-
-Edite `IP_ADDRESS` no início de `run_linux.sh`, por exemplo:
-
-```bash
-IP_ADDRESS="192.168.1.20:5555"
-```
-
-Antes da primeira execução, envie o script principal uma vez (ou use `run_adb.sh` para enviá-lo e iniciar o serviço):
-
-```sh
-adb connect 192.168.1.20:5555
-adb -s 192.168.1.20:5555 push firetv-remapper.sh /sdcard/
-```
-
-Depois, execute `./run_linux.sh` e mantenha o terminal aberto. Esse script Linux monitora a saúde e reinicia o serviço quando necessário, mas não envia automaticamente uma versão atualizada do arquivo local.
-
-## Watchdog simples usando ADB (`watchdog_adb.sh`) - Linux/Termux/WSL
-
-Este watchdog tenta localizar Fire TVs na sub-rede configurada e reiniciar o remapper pelo Adb caso ele pare de funcionar.
-
-Para usar, revise as variáveis `SUBNET` e `PORT` no início do arquivo. Por exemplo, para endereços `192.168.1.x`, use `SUBNET="192.168.1"`. Esse modo requer `adb`, `nc` e acesso à rede; a descoberta percorre os endereços da sub-rede configurada. 
 
 ## Personalização
 
