@@ -10,13 +10,13 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 - **Sleep-aware monitoring:** Event capture pauses while the Fire TV is asleep and resumes after it wakes. The service reports the `SLEEPING` state, which the computer-side watchdog treats as a normal state rather than a failure.
   
 - **Default button mappings:**
-- Prime Video opens YouTube (`com.google.android.youtube.tv`);
--  Netflix opens Kodi
+  Prime Video opens YouTube (`com.google.android.youtube.tv`);
+  Netflix opens Kodi
 ( `org.xbmc.kodi`);
--  Disney+ opens VLC
+  Disney+ opens VLC
 (`org.videolan.vlc`);
--  Hulu opens Downloader (`com.esaba.downloader`);
--  and the TV button opens Recent Apps.
+  Hulu opens Downloader (`com.esaba.downloader`);
+  and the TV button opens Recent Apps.
   
 - **Optional keep-alive monitoring:** The Windows or Linux computer-side watchdog can monitor the service over ADB and restart it if it stops responding. The simple `run_adb.sh` mode does not keep a watchdog running on the computer.
 
