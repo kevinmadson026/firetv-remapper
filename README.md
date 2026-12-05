@@ -67,7 +67,7 @@ or see how to run using other methods:
 |---|---|---|
 | `run.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Simple launch, with no computer-side watchdog. Uploads the script, stops old instances, and starts the remote service in the background. The remapper itself writes the log on the Fire TV. |
 | `run_autofind.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Launcher with Firetv Search on network, the same as the launcher above but search your firetv automatically.|
-| `watchdog_adb.sh` | Termux on the Fire TV (or an environment with ADB) | Network-discovery watchdog that searches for Fire TVs and restarts the remapper. It is **not** the computer-side watchdog. Configure the subnet before use. |
+| `watchdog_adb.sh` | Termux on the Fire TV (or an environment with ADB) | Deprecated but still can be used in some cases; Network-discovery watchdog that searches for Fire TVs and restarts the remapper. Configure the subnet before use. |
 | `firetv-remapper.sh` | Fire TV | Main service that reads remote-control events and opens the configured apps. This is the file uploaded or started by the launchers. |
 
 
@@ -220,7 +220,7 @@ Ou veja como executá-lo utilizando outros métodos:
 |---|---|---|
 | `run.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Execução simples, sem watchdog no computador. Envia o script, encerra instâncias antigas e inicia o serviço remoto em segundo plano. O próprio remapper grava o log no Fire TV. |
 | `run_autofind.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Lançador com pesquisa na Fire TV na rede, igual ao lançador acima, mas que pesquisa automaticamente o seu Fire TV.|
-| `watchdog_adb.sh` | Termux no Fire TV (ou ambiente com ADB) | Watchdog que procura Fire TVs na rede e reinicia o remapper. **Não é** o watchdog do computador. Configure a sub-rede antes de usar. |
+| `watchdog_adb.sh` | Termux no Fire TV (ou ambiente com ADB) | Não é mais necessário, mas ainda pode ser usado em alguns casos; Watchdog que procura Fire TVs na rede e reinicia o remapper. Configure a sub-rede antes de usar. |
 | `firetv-remapper.sh` | Fire TV | Serviço principal que lê eventos do controle e abre os aplicativos configurados. É este arquivo que os launchers enviam ou iniciam. |
 
 Verifique a conexão com:
