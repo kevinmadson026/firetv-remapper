@@ -30,7 +30,7 @@ For continuous health monitoring, `run.bat` on Windows or `run_linux.sh` on Linu
 - ADB/Android Platform Tools installed and available on your PATH.
 - ADB debugging enabled on the Fire TV, with authorization granted to the computer.
 - The Fire TV and computer on the same network when connecting over Wi-Fi.
-- Bash for `run_adb.sh`. On Windows, use WSL or Git Bash; for the Windows watchdog with separate windows, use `run.bat`.
+- Bash for `run_adb.sh`. On Windows, use WSL or Git Bash;
 
 Check the ADB connection with:
 
@@ -194,7 +194,7 @@ Para monitoramento contínuo de saúde, o `run.bat` no Windows ou `run_linux.sh`
 - ADB/Android Platform Tools instalados e disponíveis no PATH.
 - Depuração ADB ativada no Fire TV e autorização concedida para o computador.
 - Fire TV e computador na mesma rede quando a conexão for por Wi-Fi.
-- Para `run_adb.sh`, Bash. No Windows, use WSL ou Git Bash; para o fluxo Windows com janelas e watchdog, use `run.bat`.
+- Para `run_adb.sh`, Bash. No Windows, use WSL ou Git Bash.
 
 ## Como executar ( Windows / Linux / WSL ou Termux no Android )
 
