@@ -24,17 +24,10 @@ EVENTS="$TMP_DIR/firetv-remapper.events"
 LOG_TAG="firetv-remapper"
 REMOTE_NAME="Amazon Fire TV Remote"
 
-#my personal config
-#APP01_PACKAGE="org.smarttube.stable"
-#APP02_PACKAGE="com.colinet.boxv3"
-#APP03_PACKAGE="com.instantbits.cast.receiver"
-#APP04_PACKAGE="de.belu.appstarter"
-
-#default config
-APP01_PACKAGE="com.google.android.youtube.tv"
-APP02_PACKAGE="org.xbmc.kodi"
-APP03_PACKAGE="org.videolan.vlc"
-APP04_PACKAGE="com.esaba.downloader"
+APP01_PACKAGE="org.smarttube.stable"
+APP02_PACKAGE="com.colinet.boxv3"
+APP03_PACKAGE="com.instantbits.cast.receiver"
+APP04_PACKAGE="de.belu.appstarter"
 
 PRIME_PACKAGE="com.amazon.firebat"
 NETFLIX_PACKAGE="com.netflix.ninja"
@@ -160,13 +153,14 @@ restart_bluetooth() {
     BT_OFF=0
 }
 
-close_venezia() { run am force-stop com.amazon.venezia >/dev/null 2>&1; }
+close_venezia() { run am crash com.amazon.venezia >/dev/null 2>&1; }
 
 closeapps() {
     for APP in "$APP01_PACKAGE" "$APP02_PACKAGE" "$APP03_PACKAGE" "$APP04_PACKAGE" \
         "$PRIME_PACKAGE" "$NETFLIX_PACKAGE" "$HULU_PACKAGE" "$DISNEY_PACKAGE" \
         com.amazon.venezia; do
         run am force-stop "$APP" >/dev/null 2>&1
+	run am crash com.amazon.venezia >/dev/null 2>&1
     done
 }
 
@@ -266,6 +260,7 @@ open_button() {
     touch "$LOCK_FILE"; write_state "HANDLING_$1"
     log "$1 button; opening $2."
     launch_app "$2"
+    close_venezia
     rm -f "$LOCK_FILE"; write_state "MONITORING"
 }
 
@@ -282,6 +277,7 @@ handle_event() {
             log "Live TV button; opening RecentDeepLinkActivity."
             run am force-stop com.amazon.tv.livetv >/dev/null 2>&1
             closeapps
+	    close_venezia
             run am start -n com.amazon.tv.launcher/.deeplink.activity.RecentDeepLinkActivityDI >/dev/null 2>&1
             run am force-stop com.amazon.tv.livetv >/dev/null 2>&1
             rm -f "$LOCK_FILE"; write_state "MONITORING"
