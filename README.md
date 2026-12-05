@@ -19,7 +19,7 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
   Hulu opens Downloader (`com.esaba.downloader`);
   and the TV button opens Recent Apps.
   
-- **(Optional) keep-alive monitoring:** The Windows or Linux computer-side watchdog can monitor the service over ADB and restart it if it stops responding. The simple `run_adb.sh` mode does not keep a watchdog running on the computer.
+- **(Optional/deprecated) keep-alive monitoring:** The Windows or Linux computer-side watchdog can monitor the service over ADB and restart it if it stops responding. The simple `run_adb.sh` mode does not keep a watchdog running on the computer.
 
 ## How It Works
 
