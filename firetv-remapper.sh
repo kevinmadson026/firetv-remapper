@@ -30,11 +30,6 @@ REMOTE_NAME="Amazon Fire TV Remote"
 #APP03_PACKAGE="com.instantbits.cast.receiver"
 #APP04_PACKAGE="de.belu.appstarter"
 
-APP01_PACKAGE="com.google.android.youtube.tv" # Prime Video
-APP02_PACKAGE="org.xbmc.kodi"                 # Netflix
-APP03_PACKAGE="org.videolan.vlc"              # Disney+
-APP04_PACKAGE="com.esaba.downloader"           # Hulu
-
 PRIME_PACKAGE="com.amazon.firebat"
 NETFLIX_PACKAGE="com.netflix.ninja"
 HULU_PACKAGE="com.hulu.plus"
@@ -47,12 +42,12 @@ TARGET_EVENT_HULU="02eb"
 
 CMD_TIMEOUT=15      # max seconds for any system command
 STALE_LIMIT=60      # supervisor kills a worker silent for this long
-CHECK_EVERY=5       # power/device health check interval
+CHECK_EVERY=15      # power/device health check interval
 IDLE_REFRESH=600    # reopen an idle listener
 BT_MISSING=60       # remote missing this long (awake) before BT restart
 BT_COOLDOWN=600     # minimum time between BT restarts
 MAX_LOG_BYTES=200000
-DEBUG=1             # 1 = log every raw event (set 0 once it works)
+DEBUG=0             # 1 = log every raw event (slower)
 
 HAS_TIMEOUT=0
 timeout -s KILL 2 true >/dev/null 2>&1 && HAS_TIMEOUT=1
@@ -161,20 +156,31 @@ restart_bluetooth() {
 
 close_venezia() { run am crash com.amazon.venezia >/dev/null 2>&1; }
 
+# Force-stop only the apps that are running, except $1.
 closeapps() {
     for APP in "$APP01_PACKAGE" "$APP02_PACKAGE" "$APP03_PACKAGE" "$APP04_PACKAGE" \
-        "$PRIME_PACKAGE" "$NETFLIX_PACKAGE" "$HULU_PACKAGE" "$DISNEY_PACKAGE" \
-        ; do
-        run am force-stop "$APP" >/dev/null 2>&1
-	run am crash com.amazon.venezia >/dev/null 2>&1
+        "$PRIME_PACKAGE" "$NETFLIX_PACKAGE" "$HULU_PACKAGE" "$DISNEY_PACKAGE"; do
+        [ "$APP" = "$1" ] && continue
+        pidof "$APP" >/dev/null 2>&1 && run am force-stop "$APP" >/dev/null 2>&1
     done
 }
 
+# am start is lighter than monkey; monkey stays as the fallback.
+open_app() {
+    COMP=$(run cmd package resolve-activity --brief -a android.intent.action.MAIN \
+        -c android.intent.category.LEANBACK_LAUNCHER "$1" 2>/dev/null | tail -n 1)
+    case "$COMP" in
+        */*) run am start -a android.intent.action.MAIN \
+                -c android.intent.category.LEANBACK_LAUNCHER -n "$COMP" >/dev/null 2>&1 ;;
+        *) run monkey -p "$1" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 ;;
+    esac
+}
+
+# Open first, clean up afterwards.
 launch_app() {
-    sleep 1
-    closeapps
-    run monkey -p "$1" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 ||
-        log "Failed to open $1."
+    open_app "$1" || log "Failed to open $1."
+    closeapps "$1"
+    close_venezia
 }
 
 # ---------------------------------------------------------------- device
@@ -281,9 +287,9 @@ handle_event() {
             touch "$LOCK_FILE"; write_state "HANDLING_LIVE_TV"
             log "Live TV button; opening RecentDeepLinkActivity."
             run am force-stop com.amazon.tv.livetv >/dev/null 2>&1
-            closeapps
-	    close_venezia
             run am start -n com.amazon.tv.launcher/.deeplink.activity.RecentDeepLinkActivityDI >/dev/null 2>&1
+            closeapps ""
+            close_venezia
             run am force-stop com.amazon.tv.livetv >/dev/null 2>&1
             rm -f "$LOCK_FILE"; write_state "MONITORING"
             ;;
