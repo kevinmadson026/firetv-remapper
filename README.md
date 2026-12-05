@@ -28,7 +28,7 @@ For continuous health monitoring, `run.bat` on Windows or `run_linux.sh` on Linu
 
 ## How to run it ( Windows / Linux / WSL or Termux on Android )
 
-The simplest, manual way to run this script:
+- The simplest, manual way to run this script:
 
 Download `firetv_remapper.sh` from this project
 Connect to your Fire TV using ADB:
@@ -38,7 +38,7 @@ Push the script to it:
 and now run the script:
 ```adb -s 192.168.1.20:5555 shell “nohup sh /sdcard/firetv-remapper.sh > /sdcard/firetv-remapper.log 2>&1 &”```
 
-That’s it—the script is now running with the default settings. If you want to customize it, see the `Customization` section below for instructions.
+- That’s it—the script is now running with the default settings. If you want to customize it, see the `Customization` section below for instructions.
 
 or see how to run using other methods:
 
