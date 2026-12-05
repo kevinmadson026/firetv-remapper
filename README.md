@@ -110,7 +110,9 @@ adb -s 192.168.1.20:5555 shell 'pkill -9 -f firetv-remapper.sh; pkill -9 -f gete
 
 If you prefer, you can use the `run_adb_autofind.sh` script, which eliminates the need to change the IP address since it automatically searches for your Fire TV on the network; however, you must install the `nc` and `subnet` packages before running it.
 
-## Watchdogs ( optional )
+## Watchdogs ( optional/deprecated )
+
+Watchdogs are scripts that constantly monitor to ensure everything works correctly at all times. I eliminated the need for them in the latest version, but I left them in the project in case anyone wants them. Here's how to use them:
 
 ### Windows Computer
 
@@ -299,8 +301,7 @@ se preferir pode usar a versão run_adb_autofind.sh que dispensa mudar o ip uma 
 
 ## Watchdogs ( Opcional )
 
-watchdogs são scripts que monitoram constantemente para que tudo funcione corretamente o tempo todo, eu eliminei sua necessidade deles, mas caso ainda queira usar por garantia:
-
+watchdogs são scripts que monitoram constantemente para que tudo funcione corretamente o tempo todo, eu eliminei a necessidade deles na versão mais recente, mas deixei eles no projeto caso alguém queira, veja como usar:
 
 ### Windows
 
