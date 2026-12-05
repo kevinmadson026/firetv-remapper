@@ -26,6 +26,22 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 
 For continuous health monitoring, `run.bat` on Windows or `run_linux.sh` on Linux stays running on the computer and can restart the remote service if needed. In the simple ADB mode, `run_adb.sh` starts the service in the background without a computer-side watchdog; follow the log on the Fire TV when you need to inspect it.
 
+## Requirements
+
+- ADB/Android Platform Tools installed and available on your PATH.
+- ADB debugging enabled on the Fire TV, with authorization granted to the computer.
+- The Fire TV and computer on the same network when connecting over Wi-Fi.
+- Bash for `run_adb.sh`. On Windows, use WSL or Git Bash; for the Windows watchdog with separate windows, use `run.bat`.
+
+Check the ADB connection with:
+
+```sh
+adb connect FIRE_TV_IP:5555
+adb devices
+```
+
+The device should appear with the status `device`. If it appears as `unauthorized`, approve the debugging request on the Fire TV. The IP address may change; find it under **Settings > My Fire TV > About > Network**. A DHCP reservation on your router can help keep the address fixed.
+
 ## How to run it ( Windows / Linux / WSL or Termux on Android )
 
 - **The simplest, manual way to run this script:**
@@ -58,21 +74,6 @@ or see how to run using other methods:
 | `firetv-remapper.sh` | Fire TV | Main service that reads remote-control events and opens the configured apps. This is the file uploaded or started by the launchers. |
 | `log_watchdog.bat` | Windows, launched by `run.bat` | Helper window that reconnects and displays the remote log stream. Do not run it instead of `run.bat`. |
 
-## Requirements
-
-- ADB/Android Platform Tools installed and available on your PATH.
-- ADB debugging enabled on the Fire TV, with authorization granted to the computer.
-- The Fire TV and computer on the same network when connecting over Wi-Fi.
-- Bash for `run_adb.sh`. On Windows, use WSL or Git Bash; for the Windows watchdog with separate windows, use `run.bat`.
-
-Check the ADB connection with:
-
-```sh
-adb connect FIRE_TV_IP:5555
-adb devices
-```
-
-The device should appear with the status `device`. If it appears as `unauthorized`, approve the debugging request on the Fire TV. The IP address may change; find it under **Settings > My Fire TV > About > Network**. A DHCP reservation on your router can help keep the address fixed.
 
 ## Simple ADB launch (`run_adb.sh`)
 
@@ -212,7 +213,34 @@ O `firetv-remapper.sh` roda no Fire TV e escuta os eventos do controle remoto. Q
 
 Para monitoramento contínuo de saúde, o `run.bat` no Windows ou `run_linux.sh` no Linux permanece aberto no computador e pode reiniciar o serviço remoto se necessário. No modo simples ADB, o `run_adb.sh` inicia o serviço em segundo plano sem watchdog no computador; consulte o log no Fire TV quando precisar verificar o funcionamento.
 
-## Escolha como executar ( Windows / Linux / WSL ou Termux no Android )
+## Requisitos
+
+- ADB/Android Platform Tools instalados e disponíveis no PATH.
+- Depuração ADB ativada no Fire TV e autorização concedida para o computador.
+- Fire TV e computador na mesma rede quando a conexão for por Wi-Fi.
+- Para `run_adb.sh`, Bash. No Windows, use WSL ou Git Bash; para o fluxo Windows com janelas e watchdog, use `run.bat`.
+
+## Como executar ( Windows / Linux / WSL ou Termux no Android )
+
+- **A forma mais simples e manual de executar este script:**
+
+Descarregue o ficheiro `firetv_remapper.sh` deste projeto
+
+Ligue-se ao seu Fire TV utilizando o ADB:
+
+```adb connect FIRETV_IP:5555```
+
+Envie o script para o dispositivo:
+
+```adb -s FIRETV_IP:5555 push firetv-remapper.sh /sdcard/```
+
+e, agora, execute o script:
+
+```adb -s 192.168.1.20:5555 shell “nohup sh /sdcard/firetv-remapper.sh > /sdcard/firetv-remapper.log 2>&1 &”```
+
+E pronto — o script está agora a ser executado com as definições predefinidas. Se quiser personalizá-lo, consulte a secção `Personalização` abaixo para obter instruções.
+
+Ou veja como executá-lo utilizando outros métodos:
 
 | Arquivo | Onde roda | O que faz |
 |---|---|---|
@@ -223,13 +251,6 @@ Para monitoramento contínuo de saúde, o `run.bat` no Windows ou `run_linux.sh`
 | `watchdog_adb.sh` | Termux no Fire TV (ou ambiente com ADB) | Watchdog que procura Fire TVs na rede e reinicia o remapper. **Não é** o watchdog do computador. Configure a sub-rede antes de usar. |
 | `firetv-remapper.sh` | Fire TV | Serviço principal que lê eventos do controle e abre os aplicativos configurados. É este arquivo que os launchers enviam ou iniciam. |
 | `log_watchdog.bat` | Windows, chamado por `run.bat` | Janela auxiliar que reconecta e exibe o fluxo do log remoto. Não execute como substituto do `run.bat`. |
-
-## Requisitos
-
-- ADB/Android Platform Tools instalados e disponíveis no PATH.
-- Depuração ADB ativada no Fire TV e autorização concedida para o computador.
-- Fire TV e computador na mesma rede quando a conexão for por Wi-Fi.
-- Para `run_adb.sh`, Bash. No Windows, use WSL ou Git Bash; para o fluxo Windows com janelas e watchdog, use `run.bat`.
 
 Verifique a conexão com:
 
