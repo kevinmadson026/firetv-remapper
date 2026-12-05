@@ -74,6 +74,7 @@ The device should appear with the status `device`. If it appears as `unauthorize
 
 The launcher connects to the device, uploads `firetv-remapper.sh` to `/sdcard/firetv-remapper.sh`, stops old `firetv-remapper.sh` and `getevent` processes, and starts one instance in the background. It does not run a watchdog on the computer: after startup, the remote process continues without keeping the terminal open. To follow the log:
 
+
 ```sh
 adb -s 192.168.1.20:5555 shell tail -f /sdcard/firetv-remapper.log
 ```
@@ -83,6 +84,8 @@ Replace the example IP with the address configured in the script. To stop the se
 ```sh
 adb -s 192.168.1.20:5555 shell 'pkill -9 -f firetv-remapper.sh; pkill -9 -f getevent'
 ```
+
+If you prefer, you can use the `run_adb_autofind.sh` script, which eliminates the need to change the IP address since it automatically searches for your Fire TV on the network; however, you must install the `nc` and `subnet` packages before running it.
 
 ## Watchdogs ( optional )
 
@@ -237,6 +240,8 @@ Troque o IP do exemplo pelo endereço configurado no script. Para parar manualme
 ```sh
 adb -s 192.168.1.20:5555 shell 'pkill -9 -f firetv-remapper.sh; pkill -9 -f getevent'
 ```
+
+se preferir pode usar a versão run_adb_autofind.sh que dispensa mudar o ip uma vez que ele procura automaticamente pelo seu firetv na rede, mas é necessário instalar nc e subnet package antes de rodar
 
 ## Watchdogs ( Opcional )
 
