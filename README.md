@@ -26,7 +26,21 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 
 For continuous health monitoring, `run.bat` on Windows or `run_linux.sh` on Linux stays running on the computer and can restart the remote service if needed. In the simple ADB mode, `run_adb.sh` starts the service in the background without a computer-side watchdog; follow the log on the Fire TV when you need to inspect it.
 
-## Choose how to run it ( Windows / Linux / WSL or Termux on Android )
+## How to run it ( Windows / Linux / WSL or Termux on Android )
+
+The simplest, manual way to run this script:
+
+Download `firetv_remapper.sh` from this project
+Connect to your Fire TV using ADB:
+```adb connect FIRETV_IP:5555```
+Push the script to it:
+```adb -s FIRETV_IP:5555 push firetv-remapper.sh /sdcard/```
+and now run the script:
+```adb -s 192.168.1.20:5555 shell “nohup sh /sdcard/firetv-remapper.sh > /sdcard/firetv-remapper.log 2>&1 &”```
+
+That’s it—the script is now running with the default settings. If you want to customize it, see the `Customization` section below for instructions.
+
+or see how to run using other methods:
 
 | File | Runs on | What it does |
 |---|---|---|
