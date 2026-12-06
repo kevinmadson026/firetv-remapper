@@ -20,11 +20,11 @@ DEVICE_PATH_FILE="$BASE_DIR/firetv-remapper.device"
 DEVICES_FILE="$BASE_DIR/firetv-remapper.devices"
 BT_RETRY_FILE="$BASE_DIR/firetv-remapper.btretry"
 LOG_FILE="$BASE_DIR/firetv-remapper.log"
+PRESS_FILE="$BASE_DIR/firetv-remapper.press"
 EVENTS="$TMP_DIR/firetv-remapper.events"
 LOG_TAG="firetv-remapper"
 REMOTE_NAME="Amazon Fire TV Remote"
 
-#my apps, ignore it
 #APP01_PACKAGE="org.smarttube.stable"
 #APP02_PACKAGE="com.colinet.boxv3"
 #APP03_PACKAGE="com.instantbits.cast.receiver"
@@ -33,7 +33,7 @@ REMOTE_NAME="Amazon Fire TV Remote"
 APP01_PACKAGE="com.google.android.youtube.tv" # Prime Video
 APP02_PACKAGE="org.xbmc.kodi"                 # Netflix
 APP03_PACKAGE="org.videolan.vlc"              # Disney+
-APP04_PACKAGE="com.esaba.downloader"           # Hulu
+APP04_PACKAGE="com.esaba.downloader"          # Hulu
 
 PRIME_PACKAGE="com.amazon.firebat"
 NETFLIX_PACKAGE="com.netflix.ninja"
@@ -47,7 +47,7 @@ TARGET_EVENT_HULU="02eb"
 
 CMD_TIMEOUT=15      # max seconds for any system command
 STALE_LIMIT=60      # supervisor kills a worker silent for this long
-CHECK_EVERY=15      # power/device health check interval
+CHECK_EVERY=5       # power/device health check interval
 IDLE_REFRESH=600    # reopen an idle listener
 BT_MISSING=60       # remote missing this long (awake) before BT restart
 BT_COOLDOWN=600     # minimum time between BT restarts
@@ -181,11 +181,36 @@ open_app() {
     esac
 }
 
+# True only if package $1 is the app on screen.
+on_screen() {
+    dumpsys activity activities 2>/dev/null |
+        grep -E 'mResumedActivity|topResumedActivity' | grep -q " $1/"
+}
+
+# Runs in background: if the button's original app ($2) shows up late on top,
+# close it and bring ours ($1) back. A newer button press cancels it ($3).
+guard_app() {
+    for WAIT in 1 1 2 3; do
+        sleep "$WAIT"
+        [ "$(cat "$PRESS_FILE" 2>/dev/null)" = "$3" ] || return 0
+        if on_screen "$2"; then
+            log "$2 came up late; reopening $1."
+            am force-stop "$2" >/dev/null 2>&1
+            open_app "$1"
+        fi
+    done
+}
+
 # Open first, clean up afterwards.
 launch_app() {
+    PRESS="$(now)-$LINE"
+    echo "$PRESS" > "$PRESS_FILE"
     open_app "$1" || log "Failed to open $1."
     closeapps "$1"
     close_venezia
+    ( sleep 1; am crash com.amazon.venezia ) >/dev/null 2>&1 &
+    ( sleep 3; am crash com.amazon.venezia ) >/dev/null 2>&1 &   # late Appstore popup
+    guard_app "$1" "$2" "$PRESS" >/dev/null 2>&1 &
 }
 
 # ---------------------------------------------------------------- device
@@ -276,20 +301,21 @@ open_button() {
     is_repeat "$1" && return 0
     touch "$LOCK_FILE"; write_state "HANDLING_$1"
     log "$1 button; opening $2."
-    launch_app "$2"
+    launch_app "$2" "$3"
     rm -f "$LOCK_FILE"; write_state "MONITORING"
 }
 
 handle_event() {
     [ "$DEBUG" = "1" ] && log "EVENT: [$LINE]"
     case "$LINE" in
-        *" 0001 $TARGET_EVENT_PRIMEVIDEO 00000001"*) open_button PRIMEVIDEO "$APP01_PACKAGE" ;;
-        *" 0001 $TARGET_EVENT_NETFLIX 00000001"*) open_button NETFLIX "$APP02_PACKAGE" ;;
-        *" 0001 $TARGET_EVENT_DISNEY 00000001"*) open_button DISNEY "$APP03_PACKAGE" ;;
-        *" 0001 $TARGET_EVENT_HULU 00000001"*) open_button HULU "$APP04_PACKAGE" ;;
+        *" 0001 $TARGET_EVENT_PRIMEVIDEO 00000001"*) open_button PRIMEVIDEO "$APP01_PACKAGE" "$PRIME_PACKAGE" ;;
+        *" 0001 $TARGET_EVENT_NETFLIX 00000001"*) open_button NETFLIX "$APP02_PACKAGE" "$NETFLIX_PACKAGE" ;;
+        *" 0001 $TARGET_EVENT_DISNEY 00000001"*) open_button DISNEY "$APP03_PACKAGE" "$DISNEY_PACKAGE" ;;
+        *" 0001 $TARGET_EVENT_HULU 00000001"*) open_button HULU "$APP04_PACKAGE" "$HULU_PACKAGE" ;;
         *" 0004 0004 000c008d"*)
             is_repeat LIVE_TV && return 0
             touch "$LOCK_FILE"; write_state "HANDLING_LIVE_TV"
+            echo "livetv" > "$PRESS_FILE"    # cancels a pending guard
             log "Live TV button; opening RecentDeepLinkActivity."
             run am force-stop com.amazon.tv.livetv >/dev/null 2>&1
             run am start -n com.amazon.tv.launcher/.deeplink.activity.RecentDeepLinkActivityDI >/dev/null 2>&1
