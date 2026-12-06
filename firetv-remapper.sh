@@ -52,7 +52,7 @@ IDLE_REFRESH=600    # reopen an idle listener
 BT_MISSING=60       # remote missing this long (awake) before BT restart
 BT_COOLDOWN=600     # minimum time between BT restarts
 MAX_LOG_BYTES=200000
-DEBUG=0             # 1 = log every raw event (slower)
+DEBUG=1             # 1 = log every raw event (slower)
 
 HAS_TIMEOUT=0
 timeout -s KILL 2 true >/dev/null 2>&1 && HAS_TIMEOUT=1
@@ -385,6 +385,16 @@ worker() {
         beat
         T=$(now)
 
+        # Check the input node about every second (cheap), so a remote that
+        # reconnects is noticed fast instead of waiting for CHECK_EVERY.
+        if [ -n "$LISTENER" ]; then
+            if [ ! -e "$DEVICE" ] || [ "$(node_id "$DEVICE")" != "$NODE" ]; then
+                log "Input node removed or recreated."
+                stop_listener
+                MISSING_SINCE=$T
+            fi
+        fi
+
         if [ $((T - LAST_CHECK)) -ge "$CHECK_EVERY" ] || [ "$T" -lt "$LAST_CHECK" ]; then
             LAST_CHECK=$T
             if is_device_awake; then
@@ -402,11 +412,7 @@ worker() {
             fi
 
             if [ -n "$LISTENER" ]; then
-                if [ ! -e "$DEVICE" ] || [ "$(node_id "$DEVICE")" != "$NODE" ]; then
-                    log "Input node removed or recreated."
-                    stop_listener
-                    MISSING_SINCE=$T
-                elif [ $((T - LAST_EVENT)) -ge "$IDLE_REFRESH" ]; then
+                if [ $((T - LAST_EVENT)) -ge "$IDLE_REFRESH" ]; then
                     stop_listener
                 fi
             fi
