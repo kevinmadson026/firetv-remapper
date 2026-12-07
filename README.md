@@ -92,7 +92,7 @@ or see how to run of another way:
    ./run.sh
    ```
 
-The launcher connects to the device, uploads `firetv-remapper.sh` to `/sdcard/firetv-remapper.sh`, stops old `firetv-remapper.sh` and `getevent` processes, and starts one instance in the background. It does not run a watchdog on the computer: after startup, the remote process continues without keeping the terminal open. To follow the log:
+The launcher connects to the device, uploads `firetv-remapper.sh` to `/sdcard/firetv-remapper.sh`, stops old `firetv-remapper.sh` and `getevent` processes, and starts one instance in the background. after startup, the remote process continues without keeping the terminal open. To follow the log:
 
 
 ```sh
@@ -251,7 +251,7 @@ O dispositivo deve aparecer como `device`. Se aparecer `unauthorized`, aceite a 
    ./run.sh
    ```
 
-O launcher conecta ao dispositivo, envia `firetv-remapper.sh` para `/sdcard/firetv-remapper.sh`, encerra processos antigos de `firetv-remapper.sh` e `getevent`, e inicia uma instância em segundo plano. Ele não mantém um watchdog no computador: depois de iniciado, o processo remoto continua sem ser necessário deixar o terminal aberto. Para acompanhar o log:
+O launcher conecta ao dispositivo, envia `firetv-remapper.sh` para `/sdcard/firetv-remapper.sh`, encerra processos antigos de `firetv-remapper.sh` e `getevent`, e inicia uma instância em segundo plano. depois de iniciado, o processo remoto continua sem ser necessário deixar o terminal aberto. Para acompanhar o log:
 
 ```sh
 adb -s 192.168.1.20:5555 shell tail -f /sdcard/firetv-remapper.log
