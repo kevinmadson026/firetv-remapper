@@ -40,6 +40,9 @@ NETFLIX_PACKAGE="com.netflix.ninja"
 HULU_PACKAGE="com.hulu.plus"
 DISNEY_PACKAGE="com.disney.disneyplus"
 
+LIVETV_PACKAGE="com.amazon.tv.livetv"
+LIVETV_TARGET="com.amazon.tv.launcher/.deeplink.activity.RecentDeepLinkActivityDI"
+
 TARGET_EVENT_PRIMEVIDEO="02e9"
 TARGET_EVENT_NETFLIX="02e8"
 TARGET_EVENT_DISNEY="02ea"
@@ -49,8 +52,10 @@ CMD_TIMEOUT=15      # max seconds for any system command
 STALE_LIMIT=60      # supervisor kills a worker silent for this long
 CHECK_EVERY=5       # power/device health check interval
 IDLE_REFRESH=600    # reopen an idle listener
-BT_MISSING=60       # remote missing this long (awake) before BT restart
+BT_MISSING=86400       # remote missing this long (awake) before BT restart
 BT_COOLDOWN=600     # minimum time between BT restarts
+LIVETV_FALLBACK=1   # 1 = redirect Live TV whenever it is on screen, even if the press was missed
+LIVETV_FIX_GAP=3    # minimum seconds between fallback redirects
 MAX_LOG_BYTES=200000
 DEBUG=1             # 1 = log every raw event (slower)
 
@@ -201,6 +206,23 @@ guard_app() {
     done
 }
 
+# Same idea for the Live TV button: if the Live TV app shows up late,
+# close it and reopen RecentDeepLinkActivity. A newer press cancels it ($1).
+# Checks at ~1, 2, 4, 7, 10, 15 and 20s: after the remote has been idle,
+# the first press can make Live TV open much later than usual.
+guard_livetv() {
+    G_START=$(now)
+    for WAIT in 1 1 2 3 3 5 5; do
+        sleep "$WAIT"
+        [ "$(cat "$PRESS_FILE" 2>/dev/null)" = "$1" ] || return 0
+        if on_screen "$LIVETV_PACKAGE"; then
+            log "$LIVETV_PACKAGE came up late ($(( $(now) - G_START ))s); reopening RecentDeepLinkActivity."
+            am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
+            am start -n "$LIVETV_TARGET" >/dev/null 2>&1
+        fi
+    done
+}
+
 # Open first, clean up afterwards.
 launch_app() {
     PRESS="$(now)-$LINE"
@@ -211,6 +233,38 @@ launch_app() {
     ( sleep 1; am crash com.amazon.venezia ) >/dev/null 2>&1 &
     ( sleep 3; am crash com.amazon.venezia ) >/dev/null 2>&1 &   # late Appstore popup
     guard_app "$1" "$2" "$PRESS" >/dev/null 2>&1 &
+}
+
+launch_livetv() {
+    PRESS="livetv-$(now)-$LINE"
+    echo "$PRESS" > "$PRESS_FILE"    # also cancels a pending app guard
+    run am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
+    run am start -n "$LIVETV_TARGET" >/dev/null 2>&1 ||
+        log "Failed to open RecentDeepLinkActivity."
+    closeapps ""
+    close_venezia
+    run am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
+    ( sleep 3; am crash com.amazon.venezia ) >/dev/null 2>&1 &   # late Appstore popup
+    guard_livetv "$PRESS" >/dev/null 2>&1 &
+}
+
+# Fallback for a missed press: the press that wakes an idle remote can be
+# lost while the remote reconnects (input node recreated, listener not open
+# yet), so Live TV opens and the script never sees the button. Whenever the
+# Live TV app is on screen, redirect it. pidof is cheap; dumpsys only runs
+# while the Live TV process exists.
+check_livetv_fallback() {
+    [ "$LIVETV_FALLBACK" = "1" ] || return 0
+    [ $((T - LT_FIX)) -ge "$LIVETV_FIX_GAP" ] || [ "$T" -lt "$LT_FIX" ] || return 0
+    pidof "$LIVETV_PACKAGE" >/dev/null 2>&1 || return 0
+    on_screen "$LIVETV_PACKAGE" || return 0
+    LT_FIX=$T
+    touch "$LOCK_FILE"; write_state "HANDLING_LIVE_TV_FALLBACK"
+    log "Live TV on screen without a seen press; redirecting to RecentDeepLinkActivity."
+    LINE="fallback"
+    launch_livetv
+    rm -f "$LOCK_FILE"
+    [ -n "$LISTENER" ] && write_state "MONITORING" || write_state "WAITING_DEVICE"
 }
 
 # ---------------------------------------------------------------- device
@@ -247,15 +301,38 @@ find_target_device() {
     FOUND=${DET_BEST:-$DET_FIRST}
 }
 
-node_id() { stat -c %i "$1" 2>/dev/null; }
+# Is the remote connected? /proc is cheap; getevent -i is the fallback.
+remote_present() {
+    if [ -r /proc/bus/input/devices ]; then
+        grep -q "$REMOTE_NAME" /proc/bus/input/devices 2>/dev/null
+        return $?
+    fi
+    find_target_device
+    [ -n "$FOUND" ]
+}
 
 # ---------------------------------------------------------------- listener
 
-# One event per getevent run: it flushes its output when it exits.
+# Listens on ALL input devices (no device path): getevent watches /dev/input
+# and opens new nodes by itself, so when the idle remote wakes up and its
+# node is recreated, the listener stays alive and can catch that first press.
+# -q (before -t) hides the "add device" lines; one event per run, because
+# getevent flushes its output when it exits.
 spawn_getevent() {
-    getevent -t -c 1 "$DEVICE" > "$EVENTS" 2>/dev/null &
+    getevent -q -t -c 1 > "$EVENTS" 2>/dev/null &
     LISTENER=$!
     echo "$LISTENER" > "$LISTENER_PID_FILE"
+}
+
+# Picks the event line out of the file (ignores any stray non-event line).
+read_event() {
+    LINE=""
+    while IFS= read -r L || [ -n "$L" ]; do
+        case "$L" in
+            *"/dev/input/"*": "*) LINE=$L; return 0 ;;
+        esac
+    done < "$EVENTS"
+    return 1
 }
 
 start_listener() {
@@ -264,7 +341,6 @@ start_listener() {
         return 1
     fi
     spawn_getevent
-    NODE=$(node_id "$DEVICE")
     STARTED=$(now)
     LAST_EVENT=$STARTED
     TICK=0
@@ -315,13 +391,9 @@ handle_event() {
         *" 0004 0004 000c008d"*)
             is_repeat LIVE_TV && return 0
             touch "$LOCK_FILE"; write_state "HANDLING_LIVE_TV"
-            echo "livetv" > "$PRESS_FILE"    # cancels a pending guard
             log "Live TV button; opening RecentDeepLinkActivity."
-            run am force-stop com.amazon.tv.livetv >/dev/null 2>&1
-            run am start -n com.amazon.tv.launcher/.deeplink.activity.RecentDeepLinkActivityDI >/dev/null 2>&1
-            closeapps ""
-            close_venezia
-            run am force-stop com.amazon.tv.livetv >/dev/null 2>&1
+            LT_FIX=$(now)
+            launch_livetv
             rm -f "$LOCK_FILE"; write_state "MONITORING"
             ;;
     esac
@@ -341,12 +413,12 @@ worker() {
     trap worker_exit EXIT
     write_state "STARTING"
     rm -f "$LOCK_FILE"
-    BT_OFF=0; LISTENER=""; DEVICE=""; LAST_ACTION=""; LAST_TS=0
+    BT_OFF=0; LISTENER=""; LAST_ACTION=""; LAST_TS=0; LT_FIX=0
     enable_bluetooth      # in case a previous copy died mid-restart
     close_venezia
     keep_awake
-    AWAKE=1; LAST_CHECK=0; MISSING_SINCE=$(now); FAILS=0
-    log "Worker started; waiting for $REMOTE_NAME."
+    AWAKE=1; LAST_CHECK=0; MISSING_SINCE=$(now); FAILS=0; REMOTE_OK=-1
+    log "Worker started."
 
     while :; do
         # Handle events first; housekeeping runs about every second.
@@ -358,9 +430,7 @@ worker() {
             fi
             if [ -s "$EVENTS" ] || ! alive "$LISTENER"; then
                 wait "$LISTENER" 2>/dev/null
-                LINE=""
-                read -r LINE < "$EVENTS"
-                if [ -n "$LINE" ]; then
+                if read_event; then
                     spawn_getevent          # listen again before acting
                     LAST_EVENT=$(now)
                     FAILS=0
@@ -370,11 +440,11 @@ worker() {
                     log "Listener died."
                     [ $(( $(now) - STARTED )) -lt 10 ] && FAILS=$((FAILS + 1))
                     stop_listener
-                    MISSING_SINCE=$(now)
-                    write_state "RECOVERING_DEVICE"
+                    write_state "RECOVERING_LISTENER"
                     if [ "$FAILS" -ge 7 ]; then
                         FAILS=0
-                        restart_bluetooth
+                        log "Listener keeps dying; waiting 10s."
+                        sleep 10
                     fi
                     sleep 1
                 fi
@@ -385,15 +455,8 @@ worker() {
         beat
         T=$(now)
 
-        # Check the input node about every second (cheap), so a remote that
-        # reconnects is noticed fast instead of waiting for CHECK_EVERY.
-        if [ -n "$LISTENER" ]; then
-            if [ ! -e "$DEVICE" ] || [ "$(node_id "$DEVICE")" != "$NODE" ]; then
-                log "Input node removed or recreated."
-                stop_listener
-                MISSING_SINCE=$T
-            fi
-        fi
+        # Safety net: Live TV on screen from a press the listener still missed.
+        check_livetv_fallback
 
         if [ $((T - LAST_CHECK)) -ge "$CHECK_EVERY" ] || [ "$T" -lt "$LAST_CHECK" ]; then
             LAST_CHECK=$T
@@ -416,23 +479,26 @@ worker() {
                     stop_listener
                 fi
             fi
-        fi
 
-        if [ -z "$LISTENER" ]; then
-            write_state "WAITING_DEVICE"
-            find_target_device
-            DEVICE=$FOUND
-            if [ -z "$DEVICE" ] || [ ! -e "$DEVICE" ]; then
+            # Remote presence only drives the Bluetooth recovery; the
+            # listener keeps running either way.
+            if remote_present; then
+                [ "$REMOTE_OK" = "1" ] || log "$REMOTE_NAME connected."
+                REMOTE_OK=1
+                MISSING_SINCE=$T
+            else
+                [ "$REMOTE_OK" = "0" ] || log "$REMOTE_NAME not connected."
+                REMOTE_OK=0
                 if [ "$AWAKE" = "1" ] && [ $((T - MISSING_SINCE)) -ge "$BT_MISSING" ]; then
                     restart_bluetooth
                     MISSING_SINCE=$(now)
                 fi
-                sleep 1
-                continue
             fi
-            echo "$DEVICE" > "$DEVICE_PATH_FILE"
+        fi
+
+        if [ -z "$LISTENER" ]; then
             start_listener || { sleep 5; continue; }
-            log "Listening on $DEVICE."
+            log "Listening on all input devices."
         fi
     done
 }
