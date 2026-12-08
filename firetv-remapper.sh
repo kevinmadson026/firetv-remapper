@@ -22,13 +22,14 @@ BT_RETRY_FILE="$BASE_DIR/firetv-remapper.btretry"
 LOG_FILE="$BASE_DIR/firetv-remapper.log"
 PRESS_FILE="$BASE_DIR/firetv-remapper.press"
 EVENTS="$TMP_DIR/firetv-remapper.events"
+EVENTS_CUR="$TMP_DIR/firetv-remapper.events.cur"
 LOG_TAG="firetv-remapper"
 REMOTE_NAME="Amazon Fire TV Remote"
 
-#APP01_PACKAGE="org.smarttube.stable"
-#APP02_PACKAGE="com.colinet.boxv3"
-#APP03_PACKAGE="com.instantbits.cast.receiver"
-#APP04_PACKAGE="de.belu.appstarter"
+#APP01_PACKAGE="org.smarttube.stable"          # Prime Video
+#APP02_PACKAGE="com.colinet.boxv3"             # Netflix
+#APP03_PACKAGE="com.instantbits.cast.receiver" # Disney+
+#APP04_PACKAGE="de.belu.appstarter"            # Hulu
 
 APP01_PACKAGE="com.google.android.youtube.tv" # Prime Video
 APP02_PACKAGE="org.xbmc.kodi"                 # Netflix
@@ -52,7 +53,7 @@ CMD_TIMEOUT=15      # max seconds for any system command
 STALE_LIMIT=60      # supervisor kills a worker silent for this long
 CHECK_EVERY=5       # power/device health check interval
 IDLE_REFRESH=600    # reopen an idle listener
-BT_MISSING=86400       # remote missing this long (awake) before BT restart
+BT_MISSING=86400    # remote missing this long (awake) before BT restart
 BT_COOLDOWN=600     # minimum time between BT restarts
 LIVETV_FALLBACK=1   # 1 = redirect Live TV whenever it is on screen, even if the press was missed
 LIVETV_FIX_GAP=3    # minimum seconds between fallback redirects
@@ -194,12 +195,15 @@ on_screen() {
 
 # Runs in background: if the button's original app ($2) shows up late on top,
 # close it and bring ours ($1) back. A newer button press cancels it ($3).
+# Checks at ~1, 2, 4, 7, 10, 15 and 20s: after the remote has been idle,
+# the original app can open much later than usual.
 guard_app() {
-    for WAIT in 1 1 2 3; do
+    G_START=$(now)
+    for WAIT in 1 1 2 3 3 5 5; do
         sleep "$WAIT"
         [ "$(cat "$PRESS_FILE" 2>/dev/null)" = "$3" ] || return 0
         if on_screen "$2"; then
-            log "$2 came up late; reopening $1."
+            log "$2 came up late ($(( $(now) - G_START ))s); reopening $1."
             am force-stop "$2" >/dev/null 2>&1
             open_app "$1"
         fi
@@ -219,6 +223,35 @@ guard_livetv() {
             log "$LIVETV_PACKAGE came up late ($(( $(now) - G_START ))s); reopening RecentDeepLinkActivity."
             am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
             am start -n "$LIVETV_TARGET" >/dev/null 2>&1
+        fi
+    done
+}
+
+# Runs in background after the remote reconnects (0014 event): if the press
+# that woke the remote was lost, its original app shows up with no press
+# seen. Swap it for ours. A real press seen meanwhile cancels this ($1).
+# Live TV is left to check_livetv_fallback when that is on.
+guard_reconnect() {
+    for WAIT in 1 1 2 3 3 5 5; do
+        sleep "$WAIT"
+        [ "$(cat "$PRESS_FILE" 2>/dev/null)" = "$1" ] || return 0
+        for PAIR in "$PRIME_PACKAGE:$APP01_PACKAGE" "$NETFLIX_PACKAGE:$APP02_PACKAGE" \
+            "$DISNEY_PACKAGE:$APP03_PACKAGE" "$HULU_PACKAGE:$APP04_PACKAGE"; do
+            ORIG=${PAIR%%:*}; MINE=${PAIR#*:}
+            pidof "$ORIG" >/dev/null 2>&1 || continue
+            if on_screen "$ORIG"; then
+                log "$ORIG opened by a missed press after reconnect; opening $MINE."
+                LINE="reconnect"
+                launch_app "$MINE" "$ORIG"
+                return 0
+            fi
+        done
+        if [ "$LIVETV_FALLBACK" != "1" ] && pidof "$LIVETV_PACKAGE" >/dev/null 2>&1 &&
+           on_screen "$LIVETV_PACKAGE"; then
+            log "$LIVETV_PACKAGE opened by a missed press after reconnect; redirecting."
+            LINE="reconnect"
+            launch_livetv
+            return 0
         fi
     done
 }
@@ -264,7 +297,7 @@ check_livetv_fallback() {
     LINE="fallback"
     launch_livetv
     rm -f "$LOCK_FILE"
-    [ -n "$LISTENER" ] && write_state "MONITORING" || write_state "WAITING_DEVICE"
+    [ -n "$LISTENER" ] && write_state "MONITORING" || write_state "RECOVERING_LISTENER"
 }
 
 # ---------------------------------------------------------------- device
@@ -316,23 +349,27 @@ remote_present() {
 # Listens on ALL input devices (no device path): getevent watches /dev/input
 # and opens new nodes by itself, so when the idle remote wakes up and its
 # node is recreated, the listener stays alive and can catch that first press.
-# -q (before -t) hides the "add device" lines; one event per run, because
-# getevent flushes its output when it exits.
+# -q (before -t) hides the "add device" lines. getevent only flushes its
+# output when it exits, so it runs for a few events at a time. 3 instead of 1:
+# when the idle remote reconnects it sends a 0014 (EV_REP) event right before
+# the button, and with -c 1 the button fell in the gap while getevent restarted.
+# A normal press + release has at least 3 events, so this adds no delay.
+GETEVENT_COUNT=3
 spawn_getevent() {
-    getevent -q -t -c 1 > "$EVENTS" 2>/dev/null &
+    getevent -q -t -c "$GETEVENT_COUNT" > "$EVENTS" 2>/dev/null &
     LISTENER=$!
     echo "$LISTENER" > "$LISTENER_PID_FILE"
 }
 
-# Picks the event line out of the file (ignores any stray non-event line).
-read_event() {
-    LINE=""
+# Copies the event lines out of $EVENTS (spawn_getevent truncates it).
+read_events() {
+    : > "$EVENTS_CUR"
     while IFS= read -r L || [ -n "$L" ]; do
         case "$L" in
-            *"/dev/input/"*": "*) LINE=$L; return 0 ;;
+            *"/dev/input/"*": "*) echo "$L" >> "$EVENTS_CUR" ;;
         esac
     done < "$EVENTS"
-    return 1
+    [ -s "$EVENTS_CUR" ]
 }
 
 start_listener() {
@@ -355,7 +392,7 @@ stop_listener() {
         wait "$LISTENER" 2>/dev/null
         LISTENER=""
     fi
-    rm -f "$LISTENER_PID_FILE" "$EVENTS"
+    rm -f "$LISTENER_PID_FILE" "$EVENTS" "$EVENTS_CUR"
 }
 
 # Ignore repeats of the same button within 2s (event timestamps).
@@ -377,6 +414,7 @@ open_button() {
     is_repeat "$1" && return 0
     touch "$LOCK_FILE"; write_state "HANDLING_$1"
     log "$1 button; opening $2."
+    BUTTON_TS=$(now)
     launch_app "$2" "$3"
     rm -f "$LOCK_FILE"; write_state "MONITORING"
 }
@@ -392,9 +430,23 @@ handle_event() {
             is_repeat LIVE_TV && return 0
             touch "$LOCK_FILE"; write_state "HANDLING_LIVE_TV"
             log "Live TV button; opening RecentDeepLinkActivity."
-            LT_FIX=$(now)
+            LT_FIX=$(now); BUTTON_TS=$LT_FIX
             launch_livetv
             rm -f "$LOCK_FILE"; write_state "MONITORING"
+            ;;
+        *": 0014 "*)
+            # The remote just reconnected after being idle. If the press that
+            # woke it is lost anyway, watch for the original app it opened.
+            T=$(now)
+            # Skip if a button was just handled (don't cancel its guard).
+            [ $((T - BUTTON_TS)) -ge 0 ] && [ $((T - BUTTON_TS)) -lt 3 ] && return 0
+            if [ $((T - RECONNECT_TS)) -ge 5 ] || [ "$T" -lt "$RECONNECT_TS" ]; then
+                RECONNECT_TS=$T
+                PRESS="reconnect-$T"
+                echo "$PRESS" > "$PRESS_FILE"
+                log "Remote reconnected; watching for original apps for 20s."
+                guard_reconnect "$PRESS" >/dev/null 2>&1 &
+            fi
             ;;
     esac
 }
@@ -413,7 +465,7 @@ worker() {
     trap worker_exit EXIT
     write_state "STARTING"
     rm -f "$LOCK_FILE"
-    BT_OFF=0; LISTENER=""; LAST_ACTION=""; LAST_TS=0; LT_FIX=0
+    BT_OFF=0; LISTENER=""; LAST_ACTION=""; LAST_TS=0; LT_FIX=0; RECONNECT_TS=0; BUTTON_TS=0
     enable_bluetooth      # in case a previous copy died mid-restart
     close_venezia
     keep_awake
@@ -430,11 +482,14 @@ worker() {
             fi
             if [ -s "$EVENTS" ] || ! alive "$LISTENER"; then
                 wait "$LISTENER" 2>/dev/null
-                if read_event; then
+                if read_events; then
                     spawn_getevent          # listen again before acting
                     LAST_EVENT=$(now)
                     FAILS=0
-                    handle_event
+                    # fd 3, so commands run by the handlers can't eat the lines
+                    while IFS= read -r LINE <&3; do
+                        handle_event
+                    done 3< "$EVENTS_CUR"
                     [ "$TICK" -lt 20 ] && continue
                 else
                     log "Listener died."
