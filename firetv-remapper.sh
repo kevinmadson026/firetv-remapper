@@ -55,7 +55,7 @@ CHECK_EVERY=5       # power/device health check interval
 IDLE_REFRESH=600    # reopen an idle listener
 BT_MISSING=86400    # remote missing this long (awake) before BT restart
 BT_COOLDOWN=600     # minimum time between BT restarts
-LIVETV_FALLBACK=1   # 1 = redirect Live TV whenever it is on screen, even if the press was missed
+LIVETV_FALLBACK=0   # 1 = redirect Live TV whenever it is on screen, even if the press was missed
 LIVETV_FIX_GAP=3    # minimum seconds between fallback redirects
 MAX_LOG_BYTES=200000
 DEBUG=1             # 1 = log every raw event (slower)
