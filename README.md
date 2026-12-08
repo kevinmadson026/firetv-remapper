@@ -312,3 +312,7 @@ adb -s IP_DO_FIRE_TV:5555 shell "ps | grep '[g]etevent'"
 ```
 
 O arquivo `.gitattributes` preserva finais de linha LF nos scripts shell. Se o Fire TV não for encontrado, confira o IP configurado no launcher, a autorização ADB e a rede Wi-Fi. No Windows, o `run.bat` normaliza finais de linha do arquivo enviado.
+
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
