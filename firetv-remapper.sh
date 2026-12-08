@@ -58,7 +58,7 @@ BT_COOLDOWN=600     # minimum time between BT restarts
 LIVETV_FALLBACK=0   # 1 = redirect Live TV whenever it is on screen, even if the press was missed
 LIVETV_FIX_GAP=3    # minimum seconds between fallback redirects
 MAX_LOG_BYTES=200000
-DEBUG=1             # 1 = log every raw event (slower)
+DEBUG=0             # 1 = log every raw event (slower)
 
 HAS_TIMEOUT=0
 timeout -s KILL 2 true >/dev/null 2>&1 && HAS_TIMEOUT=1
