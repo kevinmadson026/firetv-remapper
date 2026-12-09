@@ -66,6 +66,12 @@ and now run the script:
 
 That’s it—the script is now running with the default settings. If you want to customize it, see the `Customization` section below for instructions.
 
+## Android App - easy install
+
+I made this Android app that allows you to install and manage the Remapper script in a simple way
+
+https://github.com/kevinmadson026/firetv-remapper-app
+
 or see how to run of another way:
 
 | File | Runs on | What it does |
