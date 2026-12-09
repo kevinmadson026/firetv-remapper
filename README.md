@@ -68,17 +68,9 @@ That’s it—the script is now running with the default settings. If you want t
 
 ## Android App - easy install
 
-I made this Android app that allows you to install and manage the Remapper script in a simple way
+I made this Android app that allows you to install and manage the Remapper script in a simple way:
 
 https://github.com/kevinmadson026/firetv-remapper-app
-
-or see how to run of another way:
-
-| File | Runs on | What it does |
-|---|---|---|
-| `run.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Simple launch, Uploads the script, stops old instances, and starts the remote service in the background. The remapper itself writes the log on the Fire TV. |
-| `run_autofind.sh` | Linux, macOS, WSL, or Termux with Bash and ADB | Launcher with Firetv Search on network, the same as the launcher above but search your firetv automatically.|
-
 
 ## Simple ADB launch (`run.sh`)
 
@@ -223,21 +215,11 @@ e, agora, execute o script:
 
 E pronto — o script está agora a ser executado com as definições predefinidas. Se quiser personalizá-lo, consulte a secção `Personalização` abaixo para obter instruções.
 
-Ou veja como executá-lo utilizando outros métodos:
+# Android App - Instalação fácil 
 
-| Arquivo | Onde roda | O que faz |
-|---|---|---|
-| `run.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Execução simples, Envia o script, encerra instâncias antigas e inicia o serviço remoto em segundo plano. O próprio remapper grava o log no Fire TV. |
-| `run_autofind.sh` | Linux, macOS, WSL ou Termux com Bash e ADB | Lançador com pesquisa na Fire TV na rede, igual ao lançador acima, mas que pesquisa automaticamente o seu Fire TV.|
+Criei esse app para Android que permite instalar e gerenciar o script Remapper de forma simples:
 
-Verifique a conexão com:
-
-```sh
-adb connect IP_DO_FIRE_TV:5555
-adb devices
-```
-
-O dispositivo deve aparecer como `device`. Se aparecer `unauthorized`, aceite a solicitação de depuração na tela do Fire TV. O IP pode mudar; consulte **Configurações > Meu Fire TV > Sobre > Rede**. Uma reserva DHCP no roteador ajuda a manter o mesmo endereço.
+https://github.com/kevinmadson026/firetv-remapper-app
 
 ## Execução simples com ADB (`run.sh`)
 
