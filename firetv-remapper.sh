@@ -8,6 +8,9 @@
 #
 # One press of an app button: opens APP0X_PACKAGE.
 # Two quick presses: opens APP0X_PACKAGE_DOUBLE.
+# Live TV button: one press opens LIVETV_TARGET (recent apps) INSTANTLY,
+# two quick presses open LIVETV_DOUBLE (Appstore) and the cleanup
+# (recents + other apps) runs in the background.
 
 BASE_DIR="/sdcard"
 TMP_DIR="/data/local/tmp"
@@ -24,6 +27,8 @@ DEVICES_FILE="$BASE_DIR/firetv-remapper.devices"
 BT_RETRY_FILE="$BASE_DIR/firetv-remapper.btretry"
 LOG_FILE="$BASE_DIR/firetv-remapper.log"
 PRESS_FILE="$BASE_DIR/firetv-remapper.press"
+# While this file exists, the Appstore (venezia) is never closed.
+KEEP_VENEZIA_FILE="$BASE_DIR/firetv-remapper.keepvenezia"
 EVENTS="$TMP_DIR/firetv-remapper.events"
 EVENTS_CUR="$TMP_DIR/firetv-remapper.events.cur"
 LOG_TAG="firetv-remapper"
@@ -40,6 +45,7 @@ APP01_PACKAGE_DOUBLE="com.amazon.firetv.youtube" # Prime Video
 APP02_PACKAGE_DOUBLE="com.global.unitviptv"             # Netflix
 APP03_PACKAGE_DOUBLE="com.lonelycatgames.Xplore"          # Disney+
 APP04_PACKAGE_DOUBLE="android.settings.SETTINGS"       # Hulu
+LIVETV_DOUBLE="com.amazon.venezia/com.amazon.venezia.ade.ADEHomeActivity" # Live TV (Appstore)
 
 PRIME_PACKAGE="com.amazon.firebat"
 NETFLIX_PACKAGE="com.netflix.ninja"
@@ -48,6 +54,12 @@ DISNEY_PACKAGE="com.disney.disneyplus"
 
 LIVETV_PACKAGE="com.amazon.tv.livetv"
 LIVETV_TARGET="com.amazon.tv.launcher/.deeplink.activity.RecentDeepLinkActivityDI"
+
+# Process that hosts the recents screen, force-stopped when the Appstore opens
+# (empty = skip). Do NOT put com.amazon.tv.launcher here unless you tested it:
+# it would restart the whole home screen. To find it, open recents and run:
+#   dumpsys activity activities | grep -iE 'recent|resumed'
+RECENTS_PKG=""
 
 TARGET_EVENT_PRIMEVIDEO="02e9"
 TARGET_EVENT_NETFLIX="02e8"
@@ -130,7 +142,7 @@ stop_all() {
     kill_from_file "$PID_FILE" "firetv-remapper"
     kill_from_file "$LISTENER_PID_FILE" "getevent"
     rm -f "$SUP_PID_FILE" "$PID_FILE" "$LISTENER_PID_FILE" "$ALIVE_FILE" \
-        "$HEARTBEAT_FILE" "$LOCK_FILE" "$DEVICE_PATH_FILE" "$EVENTS"
+        "$HEARTBEAT_FILE" "$LOCK_FILE" "$DEVICE_PATH_FILE" "$EVENTS" "$KEEP_VENEZIA_FILE"
 }
 
 # ---------------------------------------------------------------- system
@@ -171,7 +183,24 @@ restart_bluetooth() {
     BT_OFF=0
 }
 
-close_venezia() { run am crash com.amazon.venezia >/dev/null 2>&1; }
+close_venezia() {
+    [ -f "$KEEP_VENEZIA_FILE" ] && return 0
+    run am crash com.amazon.venezia >/dev/null 2>&1
+}
+
+# Delayed close for the late Appstore popup. Checks the keep file after the
+# wait, so a double press made meanwhile protects the store.
+close_venezia_later() {
+    sleep "$1"
+    [ -f "$KEEP_VENEZIA_FILE" ] && return 0
+    am crash com.amazon.venezia
+}
+
+# Force-stop the process that hosts the recents screen (only if configured).
+close_recents() {
+    [ -n "$RECENTS_PKG" ] && run am force-stop "$RECENTS_PKG" >/dev/null 2>&1
+    return 0
+}
 
 # Force-stop only the apps that are running, except $1.
 closeapps() {
@@ -270,27 +299,47 @@ guard_reconnect() {
 
 # Open first, clean up afterwards.
 launch_app() {
+    rm -f "$KEEP_VENEZIA_FILE"
     PRESS="$(now)-$LINE"
     echo "$PRESS" > "$PRESS_FILE"
     open_app "$1" || log "Failed to open $1."
     closeapps "$1"
     close_venezia
-    ( sleep 1; am crash com.amazon.venezia ) >/dev/null 2>&1 &
-    ( sleep 3; am crash com.amazon.venezia ) >/dev/null 2>&1 &   # late Appstore popup
+    close_venezia_later 1 >/dev/null 2>&1 &
+    close_venezia_later 3 >/dev/null 2>&1 &   # late Appstore popup
     guard_app "$1" "$2" "$PRESS" >/dev/null 2>&1 &
 }
 
+# Live TV single press: open RecentDeepLinkActivity FIRST, with nothing in
+# front of it. Every cleanup step runs in the background afterwards.
 launch_livetv() {
+    rm -f "$KEEP_VENEZIA_FILE"
     PRESS="livetv-$(now)-$LINE"
     echo "$PRESS" > "$PRESS_FILE"    # also cancels a pending app guard
-    run am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
     run am start -n "$LIVETV_TARGET" >/dev/null 2>&1 ||
         log "Failed to open RecentDeepLinkActivity."
-    closeapps ""
-    close_venezia
-    run am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
-    ( sleep 3; am crash com.amazon.venezia ) >/dev/null 2>&1 &   # late Appstore popup
+    (
+        am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
+        closeapps ""
+        close_venezia
+    ) >/dev/null 2>&1 &
+    close_venezia_later 3 >/dev/null 2>&1 &   # late Appstore popup
     guard_livetv "$PRESS" >/dev/null 2>&1 &
+}
+
+# Live TV double press: open the Appstore FIRST and never close it here.
+# Closing the recents and the other apps happens in the background.
+launch_store() {
+    : > "$KEEP_VENEZIA_FILE"    # first, so pending delayed closes see it
+    PRESS="store-$(now)-$LINE"
+    echo "$PRESS" > "$PRESS_FILE"    # cancels pending guards
+    open_app "$LIVETV_DOUBLE" || log "Failed to open $LIVETV_DOUBLE."
+    (
+        am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
+        close_recents
+        closeapps "$LIVETV_DOUBLE"
+    ) >/dev/null 2>&1 &
+    guard_app "$LIVETV_DOUBLE" "$LIVETV_PACKAGE" "$PRESS" >/dev/null 2>&1 &
 }
 
 # Fallback for a missed press: the press that wakes an idle remote can be
@@ -300,6 +349,7 @@ launch_livetv() {
 # while the Live TV process exists.
 check_livetv_fallback() {
     [ "$LIVETV_FALLBACK" = "1" ] || return 0
+    [ -z "$PEND" ] || return 0    # waiting for a possible second press
     [ $((T - LT_FIX)) -ge "$LIVETV_FIX_GAP" ] || [ "$T" -lt "$LT_FIX" ] || return 0
     pidof "$LIVETV_PACKAGE" >/dev/null 2>&1 || return 0
     on_screen "$LIVETV_PACKAGE" || return 0
@@ -407,21 +457,6 @@ stop_listener() {
     rm -f "$LISTENER_PID_FILE" "$EVENTS" "$EVENTS_CUR"
 }
 
-# Ignore repeats of the same button within 2s (event timestamps).
-is_repeat() {
-    TS=${LINE#*\[}
-    TS=${TS%%.*}
-    TS=${TS##* }
-    case "$TS" in ''|*[!0-9]*) return 1 ;; esac
-    if [ "$1" = "$LAST_ACTION" ] && [ $((TS - LAST_TS)) -lt 2 ]; then
-        LAST_TS=$TS
-        return 0
-    fi
-    LAST_ACTION=$1
-    LAST_TS=$TS
-    return 1
-}
-
 # Monotonic clock in hundredths of a second (same base as event timestamps).
 uptime_cs() {
     U=$(cat /proc/uptime 2>/dev/null)
@@ -447,7 +482,11 @@ fire() {    # $1 name, $2 app to open, $3 original app
     touch "$LOCK_FILE"; write_state "HANDLING_$1"
     log "$1: opening $2."
     BUTTON_TS=$(now)
-    launch_app "$2" "$3"
+    case "$2" in
+        recents) LT_FIX=$BUTTON_TS; launch_livetv ;;
+        "$LIVETV_DOUBLE") LT_FIX=$BUTTON_TS; launch_store ;;
+        *) launch_app "$2" "$3" ;;
+    esac
     rm -f "$LOCK_FILE"; write_state "MONITORING"
 }
 
@@ -481,22 +520,38 @@ open_button() {
     echo "wait-$PEND_SEEN" > "$PRESS_FILE"   # cancels pending guards
 }
 
+# Live TV button: the 1st press opens LIVETV_TARGET at once (no waiting for a
+# second press). A 2nd press within DOUBLE_CS opens LIVETV_DOUBLE (Appstore).
+livetv_button() {
+    E=$(event_cs)
+    [ -n "$PEND" ] && fire_pending      # another button was waiting: resolve it first
+    if [ -n "$LIVETV_DOUBLE" ] && [ "$LT_PREV" -gt 0 ] &&
+       [ $((E - LT_PREV)) -ge 0 ] && [ $((E - LT_PREV)) -le "$DOUBLE_CS" ]; then
+        LT_PREV=0
+        fire LIVE_TV "$LIVETV_DOUBLE" "$LIVETV_PACKAGE"
+    else
+        LT_PREV=$E
+        fire LIVE_TV recents "$LIVETV_PACKAGE"
+    fi
+}
+
 handle_event() {
     [ "$DEBUG" = "1" ] && log "EVENT: [$LINE]"
     case "$LINE" in
-        *" 0001 $TARGET_EVENT_PRIMEVIDEO 00000001"*) open_button PRIMEVIDEO "$APP01_PACKAGE" "$PRIME_PACKAGE" "$APP01_PACKAGE_DOUBLE" ;;
-        *" 0001 $TARGET_EVENT_NETFLIX 00000001"*) open_button NETFLIX "$APP02_PACKAGE" "$NETFLIX_PACKAGE" "$APP02_PACKAGE_DOUBLE" ;;
-        *" 0001 $TARGET_EVENT_DISNEY 00000001"*) open_button DISNEY "$APP03_PACKAGE" "$DISNEY_PACKAGE" "$APP03_PACKAGE_DOUBLE" ;;
-        *" 0001 $TARGET_EVENT_HULU 00000001"*) open_button HULU "$APP04_PACKAGE" "$HULU_PACKAGE" "$APP04_PACKAGE_DOUBLE" ;;
-        *" 0004 0004 000c008d"*)
-            is_repeat LIVE_TV && return 0
-            PEND=""
-            touch "$LOCK_FILE"; write_state "HANDLING_LIVE_TV"
-            log "Live TV button; opening RecentDeepLinkActivity."
-            LT_FIX=$(now); BUTTON_TS=$LT_FIX
-            launch_livetv
-            rm -f "$LOCK_FILE"; write_state "MONITORING"
+        *" 0001 $TARGET_EVENT_PRIMEVIDEO 00000001"*) LT_SCAN=0; open_button PRIMEVIDEO "$APP01_PACKAGE" "$PRIME_PACKAGE" "$APP01_PACKAGE_DOUBLE" ;;
+        *" 0001 $TARGET_EVENT_NETFLIX 00000001"*) LT_SCAN=0; open_button NETFLIX "$APP02_PACKAGE" "$NETFLIX_PACKAGE" "$APP02_PACKAGE_DOUBLE" ;;
+        *" 0001 $TARGET_EVENT_DISNEY 00000001"*) LT_SCAN=0; open_button DISNEY "$APP03_PACKAGE" "$DISNEY_PACKAGE" "$APP03_PACKAGE_DOUBLE" ;;
+        *" 0001 $TARGET_EVENT_HULU 00000001"*) LT_SCAN=0; open_button HULU "$APP04_PACKAGE" "$HULU_PACKAGE" "$APP04_PACKAGE_DOUBLE" ;;
+        # Live TV sends this scan code on press AND release; only the key
+        # line that follows tells them apart (1 = press, 0 = release).
+        *" 0004 0004 000c008d"*) LT_SCAN=1 ;;
+        *" 0004 0004 "*) LT_SCAN=0 ;;
+        *" 0001 "????" 00000001"*)
+            [ "$LT_SCAN" = "1" ] || return 0
+            LT_SCAN=0
+            livetv_button
             ;;
+        *" 0001 "????" 0000000"*) LT_SCAN=0 ;;
         *": 0014 "*)
             # The remote just reconnected after being idle. If the press that
             # woke it is lost anyway, watch for the original app it opened.
@@ -528,7 +583,7 @@ worker() {
     trap worker_exit EXIT
     write_state "STARTING"
     rm -f "$LOCK_FILE"
-    BT_OFF=0; LISTENER=""; LAST_ACTION=""; LAST_TS=0; LT_FIX=0; RECONNECT_TS=0; BUTTON_TS=0; PEND=""
+    BT_OFF=0; LISTENER=""; LT_SCAN=0; LT_FIX=0; RECONNECT_TS=0; BUTTON_TS=0; PEND=""; LT_PREV=0
     enable_bluetooth      # in case a previous copy died mid-restart
     close_venezia
     keep_awake
