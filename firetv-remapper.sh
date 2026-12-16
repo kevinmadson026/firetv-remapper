@@ -39,7 +39,7 @@ APP04_PACKAGE="de.belu.appstarter"            # Hulu
 APP01_PACKAGE_DOUBLE="com.amazon.firetv.youtube" # Prime Video
 APP02_PACKAGE_DOUBLE="com.global.unitviptv"             # Netflix
 APP03_PACKAGE_DOUBLE="com.lonelycatgames.Xplore"          # Disney+
-APP04_PACKAGE_DOUBLE="com.amazon.tv.settings.v2/.tv.applications.ApplicationsActivity"      # Hulu
+APP04_PACKAGE_DOUBLE="android.settings.SETTINGS"       # Hulu
 
 PRIME_PACKAGE="com.amazon.firebat"
 NETFLIX_PACKAGE="com.netflix.ninja"
@@ -178,7 +178,7 @@ closeapps() {
     for APP in "$APP01_PACKAGE" "$APP02_PACKAGE" "$APP03_PACKAGE" "$APP04_PACKAGE" \
         "$APP01_PACKAGE_DOUBLE" "$APP02_PACKAGE_DOUBLE" "$APP03_PACKAGE_DOUBLE" "$APP04_PACKAGE_DOUBLE" \
         "$PRIME_PACKAGE" "$NETFLIX_PACKAGE" "$HULU_PACKAGE" "$DISNEY_PACKAGE"; do
-        APP=${APP%%/*}    # package/activity: close the whole package
+        APP=${APP%%/*}    ; case $APP in com.amazon.tv.*) continue ;; esac
         [ -n "$APP" ] && [ "$APP" != "${1%%/*}" ] || continue
         pidof "$APP" >/dev/null 2>&1 && run am force-stop "$APP" >/dev/null 2>&1
     done
@@ -187,6 +187,7 @@ closeapps() {
 # am start is lighter than monkey; monkey stays as the fallback.
 open_app() {
     case "$1" in
+        android.settings.*) run am start -a "$1" >/dev/null 2>&1; return ;;   # settings action
         */*) run am start -n "$1" >/dev/null 2>&1; return ;;   # package/activity
     esac
     COMP=$(run cmd package resolve-activity --brief -a android.intent.action.MAIN \
