@@ -43,16 +43,29 @@ EVENTS_CUR="$TMP_DIR/firetv-remapper.events.cur"
 LOG_TAG="firetv-remapper"
 REMOTE_NAME="Amazon Fire TV Remote"
 
-# Single press
-APP01_PACKAGE="org.smarttube.stable"          # Prime Video
-APP02_PACKAGE="com.colinet.boxv3"             # Netflix
-APP03_PACKAGE="com.instantbits.cast.receiver" # Disney+
-APP04_PACKAGE="de.belu.appstarter"            # Hulu
+# my personal config
+#APP01_PACKAGE="org.smarttube.stable"          # Prime Video
+#APP02_PACKAGE="com.colinet.boxv3"             # Netflix
+#APP03_PACKAGE="com.instantbits.cast.receiver" # Disney+
+#APP04_PACKAGE="de.belu.appstarter"            # Hulu
 
-# Double press ("" disables it: that button then opens instantly)
-APP01_PACKAGE_DOUBLE="com.amazon.firetv.youtube" # Prime Video
-APP02_PACKAGE_DOUBLE="com.global.unitviptv"             # Netflix
-APP03_PACKAGE_DOUBLE="com.lonelycatgames.Xplore"          # Disney+
+#single press
+APP01_PACKAGE="com.google.android.youtube.tv" # Prime Video
+APP02_PACKAGE="org.xbmc.kodi"                 # Netflix
+APP03_PACKAGE="org.videolan.vlc"              # Disney+
+APP04_PACKAGE="com.esaba.downloader"           # Hulu
+
+# my personal config
+#APP01_PACKAGE_DOUBLE="com.amazon.firetv.youtube" # Prime Video
+#APP02_PACKAGE_DOUBLE="com.global.unitviptv"             # Netflix
+#APP03_PACKAGE_DOUBLE="com.lonelycatgames.Xplore"          # Disney+
+#APP04_PACKAGE_DOUBLE="android.settings.SETTINGS"       # Hulu
+#LIVETV_DOUBLE="com.amazon.venezia/com.amazon.venezia.ade.ADEHomeActivity" # Live TV (Appstore)
+
+#double press
+APP01_PACKAGE_DOUBLE="com.amazon.cloud9" # Prime Video
+APP02_PACKAGE_DOUBLE="com.amazon.bueller.photos"             # Netflix
+APP03_PACKAGE_DOUBLE="com.spotify.tv.android"          # Disney+
 APP04_PACKAGE_DOUBLE="android.settings.SETTINGS"       # Hulu
 LIVETV_DOUBLE="com.amazon.venezia/com.amazon.venezia.ade.ADEHomeActivity" # Live TV (Appstore)
 
