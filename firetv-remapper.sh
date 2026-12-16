@@ -39,7 +39,6 @@ PRESS_FILE="$BASE_DIR/firetv-remapper.press"
 # While this file exists, the Appstore (venezia) is never closed.
 KEEP_VENEZIA_FILE="$BASE_DIR/firetv-remapper.keepvenezia"
 EVENTS="$TMP_DIR/firetv-remapper.events"
-EVENTS_CUR="$TMP_DIR/firetv-remapper.events.cur"
 LOG_TAG="firetv-remapper"
 REMOTE_NAME="Amazon Fire TV Remote"
 
@@ -95,7 +94,7 @@ CHECK_EVERY=5       # power/device health check interval
 IDLE_REFRESH=600    # reopen an idle listener
 BT_MISSING=86400    # remote missing this long (awake) before BT restart
 BT_COOLDOWN=600     # minimum time between BT restarts
-LIVETV_FALLBACK=0   # 1 = redirect Live TV whenever it is on screen, even if the press was missed
+LIVETV_FALLBACK=1   # 1 = redirect Live TV whenever it is on screen, even if the press was missed
 LIVETV_FIX_GAP=2    # minimum seconds between fallback redirects
 LIVETV_RECHECK=0.7  # seconds before the second force-stop of Live TV after a press
 MAX_LOG_BYTES=200000
@@ -163,7 +162,7 @@ kill_from_file() {
 stop_all() {
     kill_from_file "$SUP_PID_FILE" "firetv-remapper"
     kill_from_file "$PID_FILE" "firetv-remapper"
-    kill_from_file "$LISTENER_PID_FILE" "getevent"
+    kill_from_file "$LISTENER_PID_FILE" "getevent-loop"
     rm -f "$SUP_PID_FILE" "$PID_FILE" "$LISTENER_PID_FILE" "$ALIVE_FILE" \
         "$HEARTBEAT_FILE" "$LOCK_FILE" "$DEVICE_PATH_FILE" "$EVENTS" "$KEEP_VENEZIA_FILE"
 }
@@ -448,30 +447,39 @@ remote_present() {
 
 # ---------------------------------------------------------------- listener
 
-# Listens on ALL input devices (no device path): getevent watches /dev/input
-# and opens new nodes by itself, so when the idle remote wakes up and its
-# node is recreated, the listener stays alive and can catch that first press.
-# -q (before -t) hides the "add device" lines. getevent only flushes its
-# output when it exits, so it runs for a few events at a time. 3 instead of 1:
-# when the idle remote reconnects it sends a 0014 (EV_REP) event right before
-# the button, and with -c 1 the button fell in the gap while getevent restarted.
-# A normal press + release has at least 3 events, so this adds no delay.
-GETEVENT_COUNT=4
+# Listens on ALL input devices (no device path), so a recreated remote node
+# is picked up automatically. getevent only flushes its output when it exits,
+# so a small separate loop restarts it over and over, APPENDING to $EVENTS.
+# The loop is independent of the main loop: listening never waits for a
+# handler (am start, force-stop, dumpsys) to finish.
+# GETEVENT_COUNT must stay at 2: a press is 3 events (scan, key, sync), so 2
+# always delivers the key line and drops the rest, and no leftover can stay
+# stuck in getevent's buffer and swallow the next press.
+GETEVENT_COUNT=2
+getevent_loop() {
+    G=""
+    trap 'kill "$G" 2>/dev/null; exit 0' INT TERM
+    while :; do
+        getevent -q -t -c "$GETEVENT_COUNT" >> "$EVENTS" 2>/dev/null &
+        G=$!
+        wait "$G" || exit 1
+    done
+}
+
 spawn_getevent() {
-    getevent -q -t -c "$GETEVENT_COUNT" > "$EVENTS" 2>/dev/null &
+    sh "$SCRIPT_PATH" getevent-loop </dev/null >/dev/null 2>&1 &
     LISTENER=$!
     echo "$LISTENER" > "$LISTENER_PID_FILE"
 }
 
-# Copies the event lines out of $EVENTS (spawn_getevent truncates it).
-read_events() {
-    : > "$EVENTS_CUR"
-    while IFS= read -r L || [ -n "$L" ]; do
-        case "$L" in
-            *"/dev/input/"*": "*) echo "$L" >> "$EVENTS_CUR" ;;
-        esac
-    done < "$EVENTS"
-    [ -s "$EVENTS_CUR" ]
+# Handles every line not read yet. fd 4 stays open, so each call continues
+# where the previous one stopped. Sets GOT=1 if there was anything.
+drain_events() {
+    GOT=0
+    while IFS= read -r LINE <&4; do
+        GOT=1
+        case "$LINE" in *"/dev/input/"*": "*) handle_event ;; esac
+    done
 }
 
 start_listener() {
@@ -479,6 +487,7 @@ start_listener() {
         log "ERROR: cannot write $EVENTS."
         return 1
     fi
+    exec 4< "$EVENTS"
     spawn_getevent
     STARTED=$(now)
     LAST_EVENT=$STARTED
@@ -493,8 +502,9 @@ stop_listener() {
         alive "$LISTENER" && kill -9 "$LISTENER" 2>/dev/null
         wait "$LISTENER" 2>/dev/null
         LISTENER=""
+        exec 4<&-
     fi
-    rm -f "$LISTENER_PID_FILE" "$EVENTS" "$EVENTS_CUR"
+    rm -f "$LISTENER_PID_FILE" "$EVENTS"
 }
 
 # Monotonic clock in hundredths of a second (same base as event timestamps).
@@ -633,40 +643,32 @@ worker() {
     while :; do
         # Handle events first; housekeeping runs about every second.
         if [ -n "$LISTENER" ]; then
-            if [ ! -s "$EVENTS" ] && kill -0 "$LISTENER" 2>/dev/null && [ "$TICK" -lt 20 ] && ! pending_expired; then
+            drain_events
+            if [ "$GOT" = "1" ]; then
+                LAST_EVENT=$(now)
+                FAILS=0
+                [ "$TICK" -lt 20 ] && continue
+            elif kill -0 "$LISTENER" 2>/dev/null && [ "$TICK" -lt 20 ] && ! pending_expired; then
                 sleep 0.05
                 TICK=$((TICK + 1))
                 continue
-            fi
-            if [ -s "$EVENTS" ] || ! alive "$LISTENER"; then
-                wait "$LISTENER" 2>/dev/null
-                if read_events; then
-                    spawn_getevent          # listen again before acting
-                    LAST_EVENT=$(now)
+            elif ! alive "$LISTENER"; then
+                log "Listener died."
+                [ $(( $(now) - STARTED )) -lt 10 ] && FAILS=$((FAILS + 1))
+                stop_listener
+                write_state "RECOVERING_LISTENER"
+                if [ "$FAILS" -ge 7 ]; then
                     FAILS=0
-                    # fd 3, so commands run by the handlers can't eat the lines
-                    while IFS= read -r LINE <&3; do
-                        handle_event
-                    done 3< "$EVENTS_CUR"
-                    [ "$TICK" -lt 20 ] && continue
-                else
-                    log "Listener died."
-                    [ $(( $(now) - STARTED )) -lt 10 ] && FAILS=$((FAILS + 1))
-                    stop_listener
-                    write_state "RECOVERING_LISTENER"
-                    if [ "$FAILS" -ge 7 ]; then
-                        FAILS=0
-                        log "Listener keeps dying; waiting 10s."
-                        sleep 10
-                    fi
-                    sleep 1
+                    log "Listener keeps dying; waiting 10s."
+                    sleep 10
                 fi
+                sleep 1
             fi
             TICK=0
         fi
 
-        # No second press arrived (unread events are handled first).
-        [ ! -s "$EVENTS" ] && pending_expired && fire_pending
+        # No second press arrived (unread events were handled above).
+        pending_expired && fire_pending
 
         beat
         T=$(now)
@@ -723,7 +725,7 @@ worker() {
 
 supervisor_exit() {
     kill_from_file "$PID_FILE" "firetv-remapper"
-    kill_from_file "$LISTENER_PID_FILE" "getevent"
+    kill_from_file "$LISTENER_PID_FILE" "getevent-loop"
     rm -f "$SUP_PID_FILE" "$PID_FILE" "$ALIVE_FILE" "$HEARTBEAT_FILE" "$EVENTS"
     write_state "STOPPED"
 }
@@ -749,7 +751,7 @@ supervisor() {
         done
         wait "$W" 2>/dev/null
         log "Worker exited; restarting in 3s."
-        kill_from_file "$LISTENER_PID_FILE" "getevent"
+        kill_from_file "$LISTENER_PID_FILE" "getevent-loop"
         sleep 3
     done
 }
@@ -758,6 +760,7 @@ supervisor() {
 
 case "$1" in
     supervise) supervisor ;;
+    getevent-loop) getevent_loop ;;
     worker) trap '' HUP; worker ;;
     stop) stop_all; write_state "STOPPED"; echo "Stopped." ;;
     status)
