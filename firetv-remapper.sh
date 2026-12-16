@@ -5,6 +5,9 @@
 #   sh /sdcard/firetv-remapper.sh          start (detaches; replaces a running copy)
 #   sh /sdcard/firetv-remapper.sh stop     stop
 #   sh /sdcard/firetv-remapper.sh status   show state
+#
+# One press of an app button: opens APP0X_PACKAGE.
+# Two quick presses: opens APP0X_PACKAGE_DOUBLE.
 
 BASE_DIR="/sdcard"
 TMP_DIR="/data/local/tmp"
@@ -26,15 +29,17 @@ EVENTS_CUR="$TMP_DIR/firetv-remapper.events.cur"
 LOG_TAG="firetv-remapper"
 REMOTE_NAME="Amazon Fire TV Remote"
 
-#APP01_PACKAGE="org.smarttube.stable"          # Prime Video
-#APP02_PACKAGE="com.colinet.boxv3"             # Netflix
-#APP03_PACKAGE="com.instantbits.cast.receiver" # Disney+
-#APP04_PACKAGE="de.belu.appstarter"            # Hulu
+# Single press
+APP01_PACKAGE="org.smarttube.stable"          # Prime Video
+APP02_PACKAGE="com.colinet.boxv3"             # Netflix
+APP03_PACKAGE="com.instantbits.cast.receiver" # Disney+
+APP04_PACKAGE="de.belu.appstarter"            # Hulu
 
-APP01_PACKAGE="com.google.android.youtube.tv" # Prime Video
-APP02_PACKAGE="org.xbmc.kodi"                 # Netflix
-APP03_PACKAGE="org.videolan.vlc"              # Disney+
-APP04_PACKAGE="com.esaba.downloader"          # Hulu
+# Double press ("" disables it: that button then opens instantly)
+APP01_PACKAGE_DOUBLE="com.amazon.firetv.youtube" # Prime Video
+APP02_PACKAGE_DOUBLE="com.global.unitviptv"             # Netflix
+APP03_PACKAGE_DOUBLE="com.lonelycatgames.Xplore"          # Disney+
+APP04_PACKAGE_DOUBLE="com.amazon.tv.settings.v2/.tv.applications.ApplicationsActivity"      # Hulu
 
 PRIME_PACKAGE="com.amazon.firebat"
 NETFLIX_PACKAGE="com.netflix.ninja"
@@ -49,6 +54,7 @@ TARGET_EVENT_NETFLIX="02e8"
 TARGET_EVENT_DISNEY="02ea"
 TARGET_EVENT_HULU="02eb"
 
+DOUBLE_CS=80        # max time between the two presses (hundredths of a second)
 CMD_TIMEOUT=15      # max seconds for any system command
 STALE_LIMIT=60      # supervisor kills a worker silent for this long
 CHECK_EVERY=5       # power/device health check interval
@@ -170,14 +176,19 @@ close_venezia() { run am crash com.amazon.venezia >/dev/null 2>&1; }
 # Force-stop only the apps that are running, except $1.
 closeapps() {
     for APP in "$APP01_PACKAGE" "$APP02_PACKAGE" "$APP03_PACKAGE" "$APP04_PACKAGE" \
+        "$APP01_PACKAGE_DOUBLE" "$APP02_PACKAGE_DOUBLE" "$APP03_PACKAGE_DOUBLE" "$APP04_PACKAGE_DOUBLE" \
         "$PRIME_PACKAGE" "$NETFLIX_PACKAGE" "$HULU_PACKAGE" "$DISNEY_PACKAGE"; do
-        [ "$APP" = "$1" ] && continue
+        APP=${APP%%/*}    # package/activity: close the whole package
+        [ -n "$APP" ] && [ "$APP" != "${1%%/*}" ] || continue
         pidof "$APP" >/dev/null 2>&1 && run am force-stop "$APP" >/dev/null 2>&1
     done
 }
 
 # am start is lighter than monkey; monkey stays as the fallback.
 open_app() {
+    case "$1" in
+        */*) run am start -n "$1" >/dev/null 2>&1; return ;;   # package/activity
+    esac
     COMP=$(run cmd package resolve-activity --brief -a android.intent.action.MAIN \
         -c android.intent.category.LEANBACK_LAUNCHER "$1" 2>/dev/null | tail -n 1)
     case "$COMP" in
@@ -354,7 +365,7 @@ remote_present() {
 # when the idle remote reconnects it sends a 0014 (EV_REP) event right before
 # the button, and with -c 1 the button fell in the gap while getevent restarted.
 # A normal press + release has at least 3 events, so this adds no delay.
-GETEVENT_COUNT=3
+GETEVENT_COUNT=4
 spawn_getevent() {
     getevent -q -t -c "$GETEVENT_COUNT" > "$EVENTS" 2>/dev/null &
     LISTENER=$!
@@ -410,24 +421,75 @@ is_repeat() {
     return 1
 }
 
-open_button() {
-    is_repeat "$1" && return 0
+# Monotonic clock in hundredths of a second (same base as event timestamps).
+uptime_cs() {
+    U=$(cat /proc/uptime 2>/dev/null)
+    U=${U%% *}
+    case "$U" in
+        *.??) echo $(( ${U%.*} * 100 + 1${U#*.} - 100 )) ;;
+        *) echo $(( $(date +%s) * 100 )) ;;
+    esac
+}
+
+# Timestamp of the event in $LINE, in hundredths of a second.
+event_cs() {
+    TS=${LINE#*\[}
+    TS=${TS%%\]*}
+    TS=${TS##* }
+    case "$TS" in
+        *.??????) F=${TS#*.}; echo $(( ${TS%.*} * 100 + 1${F%????} - 100 )) ;;
+        *) uptime_cs ;;
+    esac
+}
+
+fire() {    # $1 name, $2 app to open, $3 original app
     touch "$LOCK_FILE"; write_state "HANDLING_$1"
-    log "$1 button; opening $2."
+    log "$1: opening $2."
     BUTTON_TS=$(now)
     launch_app "$2" "$3"
     rm -f "$LOCK_FILE"; write_state "MONITORING"
 }
 
+# Opens the single-press app of the button waiting for a second press.
+fire_pending() {
+    [ -n "$PEND" ] || return 0
+    N=$PEND; PEND=""
+    LINE=$PEND_LINE
+    fire "$N" "$PEND_APP" "$PEND_ORIG"
+}
+
+pending_expired() {
+    [ -n "$PEND" ] && [ $(( $(uptime_cs) - PEND_SEEN )) -gt "$DOUBLE_CS" ]
+}
+
+# $1 name, $2 single app, $3 original app, $4 double app
+open_button() {
+    E=$(event_cs)
+    if [ "$PEND" = "$1" ] && [ $((E - PEND_EV)) -le "$DOUBLE_CS" ]; then
+        PEND=""
+        fire "$1" "$4" "$3"
+        return 0
+    fi
+    # another button, or too late to pair: the newest press wins
+    [ "$PEND" = "$1" ] && fire_pending
+    PEND=""
+    if [ -z "$4" ]; then fire "$1" "$2" "$3"; return 0; fi
+    PEND=$1; PEND_APP=$2; PEND_ORIG=$3; PEND_LINE=$LINE
+    PEND_EV=$E; PEND_SEEN=$(uptime_cs)
+    BUTTON_TS=$(now)
+    echo "wait-$PEND_SEEN" > "$PRESS_FILE"   # cancels pending guards
+}
+
 handle_event() {
     [ "$DEBUG" = "1" ] && log "EVENT: [$LINE]"
     case "$LINE" in
-        *" 0001 $TARGET_EVENT_PRIMEVIDEO 00000001"*) open_button PRIMEVIDEO "$APP01_PACKAGE" "$PRIME_PACKAGE" ;;
-        *" 0001 $TARGET_EVENT_NETFLIX 00000001"*) open_button NETFLIX "$APP02_PACKAGE" "$NETFLIX_PACKAGE" ;;
-        *" 0001 $TARGET_EVENT_DISNEY 00000001"*) open_button DISNEY "$APP03_PACKAGE" "$DISNEY_PACKAGE" ;;
-        *" 0001 $TARGET_EVENT_HULU 00000001"*) open_button HULU "$APP04_PACKAGE" "$HULU_PACKAGE" ;;
+        *" 0001 $TARGET_EVENT_PRIMEVIDEO 00000001"*) open_button PRIMEVIDEO "$APP01_PACKAGE" "$PRIME_PACKAGE" "$APP01_PACKAGE_DOUBLE" ;;
+        *" 0001 $TARGET_EVENT_NETFLIX 00000001"*) open_button NETFLIX "$APP02_PACKAGE" "$NETFLIX_PACKAGE" "$APP02_PACKAGE_DOUBLE" ;;
+        *" 0001 $TARGET_EVENT_DISNEY 00000001"*) open_button DISNEY "$APP03_PACKAGE" "$DISNEY_PACKAGE" "$APP03_PACKAGE_DOUBLE" ;;
+        *" 0001 $TARGET_EVENT_HULU 00000001"*) open_button HULU "$APP04_PACKAGE" "$HULU_PACKAGE" "$APP04_PACKAGE_DOUBLE" ;;
         *" 0004 0004 000c008d"*)
             is_repeat LIVE_TV && return 0
+            PEND=""
             touch "$LOCK_FILE"; write_state "HANDLING_LIVE_TV"
             log "Live TV button; opening RecentDeepLinkActivity."
             LT_FIX=$(now); BUTTON_TS=$LT_FIX
@@ -465,7 +527,7 @@ worker() {
     trap worker_exit EXIT
     write_state "STARTING"
     rm -f "$LOCK_FILE"
-    BT_OFF=0; LISTENER=""; LAST_ACTION=""; LAST_TS=0; LT_FIX=0; RECONNECT_TS=0; BUTTON_TS=0
+    BT_OFF=0; LISTENER=""; LAST_ACTION=""; LAST_TS=0; LT_FIX=0; RECONNECT_TS=0; BUTTON_TS=0; PEND=""
     enable_bluetooth      # in case a previous copy died mid-restart
     close_venezia
     keep_awake
@@ -475,7 +537,7 @@ worker() {
     while :; do
         # Handle events first; housekeeping runs about every second.
         if [ -n "$LISTENER" ]; then
-            if [ ! -s "$EVENTS" ] && kill -0 "$LISTENER" 2>/dev/null && [ "$TICK" -lt 20 ]; then
+            if [ ! -s "$EVENTS" ] && kill -0 "$LISTENER" 2>/dev/null && [ "$TICK" -lt 20 ] && ! pending_expired; then
                 sleep 0.05
                 TICK=$((TICK + 1))
                 continue
@@ -506,6 +568,9 @@ worker() {
             fi
             TICK=0
         fi
+
+        # No second press arrived (unread events are handled first).
+        [ ! -s "$EVENTS" ] && pending_expired && fire_pending
 
         beat
         T=$(now)
