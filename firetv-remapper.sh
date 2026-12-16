@@ -11,6 +11,15 @@
 # Live TV button: one press opens LIVETV_TARGET (recent apps) INSTANTLY,
 # two quick presses open LIVETV_DOUBLE (Appstore) and the cleanup
 # (recents + other apps) runs in the background.
+#
+# Live TV fixes in this version:
+#  - LIVETV_FALLBACK=1: if the Live TV guide shows up without the script
+#    having seen the press, it is redirected to the recents screen.
+#  - guard_livetv checks much sooner (0.3s steps at the start).
+#  - on_screen only runs the heavy dumpsys if the process exists.
+#  - the Live TV app is force-stopped a second time ~0.7s after the press,
+#    to catch a guide that the system opens a moment late.
+#  - the fallback never runs while the Appstore is being kept open.
 
 BASE_DIR="/sdcard"
 TMP_DIR="/data/local/tmp"
@@ -74,7 +83,8 @@ IDLE_REFRESH=600    # reopen an idle listener
 BT_MISSING=86400    # remote missing this long (awake) before BT restart
 BT_COOLDOWN=600     # minimum time between BT restarts
 LIVETV_FALLBACK=0   # 1 = redirect Live TV whenever it is on screen, even if the press was missed
-LIVETV_FIX_GAP=3    # minimum seconds between fallback redirects
+LIVETV_FIX_GAP=2    # minimum seconds between fallback redirects
+LIVETV_RECHECK=0.7  # seconds before the second force-stop of Live TV after a press
 MAX_LOG_BYTES=200000
 DEBUG=0             # 1 = log every raw event (slower)
 
@@ -228,8 +238,10 @@ open_app() {
     esac
 }
 
-# True only if package $1 is the app on screen.
+# True only if package $1 is the app on screen. The heavy dumpsys only runs
+# when the process exists, so polling this is cheap while the app is closed.
 on_screen() {
+    pidof "$1" >/dev/null 2>&1 || return 1
     dumpsys activity activities 2>/dev/null |
         grep -E 'mResumedActivity|topResumedActivity' | grep -q " $1/"
 }
@@ -253,11 +265,13 @@ guard_app() {
 
 # Same idea for the Live TV button: if the Live TV app shows up late,
 # close it and reopen RecentDeepLinkActivity. A newer press cancels it ($1).
-# Checks at ~1, 2, 4, 7, 10, 15 and 20s: after the remote has been idle,
-# the first press can make Live TV open much later than usual.
+# Dense checks in the first seconds (0.3, 0.6, 1.0, 1.5, 2.0, 3, 4, 6, 9, 12,
+# 17, 22s) because the guide usually appears right after the press; the
+# later ones cover a remote that was idle and made Live TV open very late.
+# on_screen is cheap while the Live TV process does not exist.
 guard_livetv() {
     G_START=$(now)
-    for WAIT in 1 1 2 3 3 5 5; do
+    for WAIT in 0.3 0.3 0.4 0.5 0.5 1 1 2 3 3 5 5; do
         sleep "$WAIT"
         [ "$(cat "$PRESS_FILE" 2>/dev/null)" = "$1" ] || return 0
         if on_screen "$LIVETV_PACKAGE"; then
@@ -312,6 +326,9 @@ launch_app() {
 
 # Live TV single press: open RecentDeepLinkActivity FIRST, with nothing in
 # front of it. Every cleanup step runs in the background afterwards.
+# The Live TV app is force-stopped twice: right away, and again after
+# LIVETV_RECHECK seconds, to catch a guide the system opens a moment late
+# (the system also reacts to the Live TV key, in parallel with this script).
 launch_livetv() {
     rm -f "$KEEP_VENEZIA_FILE"
     PRESS="livetv-$(now)-$LINE"
@@ -322,6 +339,14 @@ launch_livetv() {
         am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
         closeapps ""
         close_venezia
+        sleep "$LIVETV_RECHECK"
+        # only if this press is still the newest one
+        if [ "$(cat "$PRESS_FILE" 2>/dev/null)" = "$PRESS" ]; then
+            if pidof "$LIVETV_PACKAGE" >/dev/null 2>&1; then
+                am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
+                am start -n "$LIVETV_TARGET" >/dev/null 2>&1
+            fi
+        fi
     ) >/dev/null 2>&1 &
     close_venezia_later 3 >/dev/null 2>&1 &   # late Appstore popup
     guard_livetv "$PRESS" >/dev/null 2>&1 &
@@ -346,10 +371,12 @@ launch_store() {
 # lost while the remote reconnects (input node recreated, listener not open
 # yet), so Live TV opens and the script never sees the button. Whenever the
 # Live TV app is on screen, redirect it. pidof is cheap; dumpsys only runs
-# while the Live TV process exists.
+# while the Live TV process exists. Skipped while a double press is waiting
+# and while the Appstore is being kept open (so it never fights the store).
 check_livetv_fallback() {
     [ "$LIVETV_FALLBACK" = "1" ] || return 0
     [ -z "$PEND" ] || return 0    # waiting for a possible second press
+    [ -f "$KEEP_VENEZIA_FILE" ] && return 0    # Appstore is open on purpose
     [ $((T - LT_FIX)) -ge "$LIVETV_FIX_GAP" ] || [ "$T" -lt "$LT_FIX" ] || return 0
     pidof "$LIVETV_PACKAGE" >/dev/null 2>&1 || return 0
     on_screen "$LIVETV_PACKAGE" || return 0
