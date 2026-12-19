@@ -10,10 +10,6 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 
 (Works with the 4 main apps buttons and Live TV button)
 
-## Known bugs :(
-
-- double-click does not recognize at first click after Long idle time (about 30-40 minutes), just simple click for now. 
-
 ## Features
 
 - **Fully customizable:** Change the app launched by each dedicated button, or inspect remote-control event codes and configure additional buttons.
@@ -169,6 +165,10 @@ adb -s FIRE_TV_IP:5555 shell "ps | grep '[g]etevent'"
 
 The `.gitattributes` file preserves LF line endings for shell scripts. If the Fire TV cannot be reached, check the IP configured in the launcher, ADB authorization, and the Wi-Fi connection. On Windows, `run.bat` normalizes the line endings of the uploaded file.
 
+## Known bugs
+
+- double-click does not recognize at first click after Long idle time (about 30-40 minutes), just simple click for now. 
+
 ---
 
 # Fire TV Remote Button Remapper (Português — Brasil)
@@ -180,10 +180,6 @@ Utilitário para remapear os botões dedicados do controle do Fire TV para abrir
 - **Clique duplo** - Clicar duas vezes no mesmo botão abre um aplicativo diferente do clique único; agora é possível abrir até **10** apps únicos usando o mesmo controle remoto!
 
 - (Funciona com os 4 botões principais de aplicativos e o botão de TV)
-
-## Bugs conhecidos :( 
-
-- o duplo clique não reconhece no primeiro clique após um longo tempo ocioso (cerca de 30-40 minutos), apenas clique simples por enquanto.
 
 ## Funcionalidades
 
@@ -320,6 +316,10 @@ adb -s IP_DO_FIRE_TV:5555 shell "ps | grep '[g]etevent'"
 ```
 
 O arquivo `.gitattributes` preserva finais de linha LF nos scripts shell. Se o Fire TV não for encontrado, confira o IP configurado no launcher, a autorização ADB e a rede Wi-Fi. No Windows, o `run.bat` normaliza finais de linha do arquivo enviado.
+
+## Bugs conhecidos
+
+- o duplo clique não reconhece no primeiro clique após um longo tempo ocioso (cerca de 30-40 minutos), apenas clique simples por enquanto.
 
 ## License
 
