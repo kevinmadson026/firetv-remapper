@@ -4,6 +4,16 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 
 <img width="224" height="365" alt="Fire TV remote" src="https://github.com/user-attachments/assets/377983f0-aa08-4f6e-b8de-720c8664aa5a" />
 
+## New **feature** from this version! 
+
+- **Double click** - Double-clicking the same button opens a different app than a single click; now it is possible to open up to **10** apps using the same remote controle!
+
+(Works with the 4 main apps buttons and Live TV button)
+
+## Known bugs :(
+
+- double-click does not recognize at first click after Long idle time (about 30-40 minutes), just simple click for now. 
+
 ## Features
 
 - **Fully customizable:** Change the app launched by each dedicated button, or inspect remote-control event codes and configure additional buttons.
@@ -164,6 +174,16 @@ The `.gitattributes` file preserves LF line endings for shell scripts. If the Fi
 # Fire TV Remote Button Remapper (Português — Brasil)
 
 Utilitário para remapear os botões dedicados do controle do Fire TV para abrir aplicativos escolhidos pelo usuário.
+
+## Nova **funcionalidade** desta versão!  
+
+- **Clique duplo** - Clicar duas vezes no mesmo botão abre um aplicativo diferente do clique único; agora é possível abrir até **10** apps únicos usando o mesmo controle remoto!
+
+- (Funciona com os 4 botões principais de aplicativos e o botão de TV)
+
+## Bugs conhecidos :( 
+
+- o duplo clique não reconhece no primeiro clique após um longo tempo ocioso (cerca de 30-40 minutos), apenas clique simples por enquanto.
 
 ## Funcionalidades
 
