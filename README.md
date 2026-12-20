@@ -10,9 +10,12 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 
 Change the `cs_double` value in milliseconds to increase or decrease second click detection window (100ms equals 1 second, so it should be: `cs_double = 100`)
 
-put "" in any `app0x_double` variable immediately disables double-click on the desired button.
+Leave the variable empty to disable double press on the desired button:
 
-(Works with the 4 main apps buttons and Live TV button)
+```
+APP0X_PACKAGE_DOUBLE=""
+LIVETV_DOUBLE=""
+```
 
 ## Features
 
@@ -181,11 +184,18 @@ In this scenario, click any other button before double-clicking to open a app.
 
 Utilitário para remapear os botões dedicados do controle do Fire TV para abrir aplicativos escolhidos pelo usuário.
 
-## Nova **funcionalidade** desta versão!  
+# Nova **funcionalidade** desta versão!  
 
-- **Clique duplo** - Clicar duas vezes no mesmo botão abre um aplicativo diferente do clique único; agora é possível abrir até **10** apps únicos usando o mesmo controle remoto!
+- **Clique duplo** - Clicar duas vezes no mesmo botão abre um aplicativo diferente do que um clique único; agora é possível abrir até **10** apps usando o mesmo controle remoto! 
 
-- (Funciona com os 4 botões principais de aplicativos e o botão de TV)
+Altere o valor 'cs_double' em milissegundos para aumentar ou diminuir a janela de detecção de segundos cliques (100ms equivalem a 1 segundo, então deve ser: 'cs_double = 100')
+
+Deixe a variável vazia para desativar o duplo toque no botão desejado:
+
+```
+APP0X_PACKAGE_DOUBLE=""
+LIVETV_DOUBLE=""
+```
 
 ## Funcionalidades
 
