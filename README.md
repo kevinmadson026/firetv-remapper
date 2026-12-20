@@ -6,7 +6,7 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 
 ## New **feature** from this version! 
 
-- **Double click** - Double-clicking the same button opens a different app than a single click; now it is possible to open up to **10** apps using the same remote controle!
+- **Double click** - Double-clicking the same button opens a different app than a single click; now it is possible to open up to **10** apps using the same remote control!
 
 (Works with the 4 main apps buttons and Live TV button)
 
@@ -167,7 +167,9 @@ The `.gitattributes` file preserves LF line endings for shell scripts. If the Fi
 
 ## Known bugs
 
-- double-click does not recognize at first click after Long idle time (about 30-40 minutes), just simple click for now. 
+- double-click does not recognize at *first click* after Long idle time (about 30-40 minutes), Just a simple click works after idleness.
+
+In this scenario, click any other button before double-clicking to open a app.
 
 ---
 
@@ -319,7 +321,9 @@ O arquivo `.gitattributes` preserva finais de linha LF nos scripts shell. Se o F
 
 ## Bugs conhecidos
 
-- o duplo clique não reconhece no primeiro clique após um longo tempo ocioso (cerca de 30-40 minutos), apenas clique simples por enquanto.
+- o duplo clique não reconhece no primeiro clique após um longo tempo ocioso (cerca de 30-40 minutos), apenas clique simples funciona após ociosidade.
+
+Neste cenário, clique em qualquer outro botão antes de clicar duas vezes para abrir um atalho.
 
 ## License
 
