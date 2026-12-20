@@ -176,7 +176,7 @@ The `.gitattributes` file preserves LF line endings for shell scripts. If the Fi
 
 This happens because the click ends up being lost while remote control is reconnecting.
 
-To avoid this: click any other button before double-clicking to open an app after 30-40 minutes idle time.
+To avoid this: click any other button before double-clicking to open an app after 30-40 minutes idle.
 
 ---
 
