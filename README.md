@@ -4,19 +4,6 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 
 <img width="224" height="365" alt="Fire TV remote" src="https://github.com/user-attachments/assets/377983f0-aa08-4f6e-b8de-720c8664aa5a" />
 
-## New **feature** from this version! 
-
-- **Double click** - Double-clicking the same button opens a different app than a single click; now it is possible to open up to **10** apps using the same remote control!
-
-Change the `cs_double` value in milliseconds to increase or decrease second click detection window (100ms equals 1 second, so it should be: `cs_double = 100`)
-
-Leave the variable empty to disable double press on the desired button:
-
-```
-APP0X_PACKAGE_DOUBLE=""
-LIVETV_DOUBLE=""
-```
-
 ## Features
 
 - **Fully customizable:** Change the app launched by each dedicated button, or inspect remote-control event codes and configure additional buttons.
@@ -36,6 +23,17 @@ LIVETV_DOUBLE=""
   Hulu opens Downloader (`com.esaba.downloader`);
   
   and the TV button opens Recent Apps.
+
+- **Double click** - Double-clicking the same button opens a different app than a single click; now it is possible to open up to **10** apps using the same remote control!
+
+Change the `cs_double` value in milliseconds to increase or decrease second click detection window (100ms equals 1 second, so it should be: `cs_double = 100`)
+
+Leave the variable empty to disable double press on the desired button:
+
+```
+APP0X_PACKAGE_DOUBLE=""
+LIVETV_DOUBLE=""
+```
 
 ## How It Works
 
@@ -184,7 +182,21 @@ In this scenario, click any other button before double-clicking to open a app.
 
 Utilitário para remapear os botões dedicados do controle do Fire TV para abrir aplicativos escolhidos pelo usuário.
 
-# Nova **funcionalidade** desta versão!  
+## Funcionalidades
+
+- **Totalmente personalizável:** Altere o aplicativo aberto por cada botão dedicado ou consulte os códigos de evento do controle para configurar outros botões.
+
+- **Autopreservação:** Este script é capaz de funcionar continuamente, pois possui um watchdog integrado que elimina a necessidade de outros métodos de monitoramento.
+
+- **Mapeamentos padrão:**
+
+- Prime Video abre o YouTube (`com.google.android.youtube.tv`);
+-  Netflix abre o Kodi
+( `org.xbmc.kodi`);
+-  Disney+ abre o VLC
+(`org.videolan.vlc`);
+-  Hulu abre o Downloader (`com.esaba.downloader`);
+-  e o botão TV abre os "Aplicativos recentes".
 
 - **Clique duplo** - Clicar duas vezes no mesmo botão abre um aplicativo diferente do que um clique único; agora é possível abrir até **10** apps usando o mesmo controle remoto! 
 
@@ -196,21 +208,6 @@ Deixe a variável vazia para desativar o duplo toque no botão desejado:
 APP0X_PACKAGE_DOUBLE=""
 LIVETV_DOUBLE=""
 ```
-
-## Funcionalidades
-
-- **Totalmente personalizável:** Altere o aplicativo aberto por cada botão dedicado ou consulte os códigos de evento do controle para configurar outros botões.
-
-- **Autopreservação:** Este script é capaz de funcionar continuamente, pois possui um watchdog integrado que elimina a necessidade de outros métodos de monitoramento.
-- **Mapeamentos padrão:**
-
-- Prime Video abre o YouTube (`com.google.android.youtube.tv`);
--  Netflix abre o Kodi
-( `org.xbmc.kodi`);
--  Disney+ abre o VLC
-(`org.videolan.vlc`);
--  Hulu abre o Downloader (`com.esaba.downloader`);
--  e o botão TV abre os "Aplicativos recentes".
 
 ## Como funciona
 
