@@ -8,6 +8,10 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
 
 - **Double click** - Double-clicking the same button opens a different app than a single click; now it is possible to open up to **10** apps using the same remote control!
 
+Change the `cs_double` value in milliseconds to increase or decrease second click detection window (100ms equals 1 second, so it should be: `cs_double = 100`)
+
+put "" in any `app0x_double` variable immediately disables double-click on the desired button.
+
 (Works with the 4 main apps buttons and Live TV button)
 
 ## Features
@@ -323,7 +327,7 @@ O arquivo `.gitattributes` preserva finais de linha LF nos scripts shell. Se o F
 
 - o duplo clique não reconhece no primeiro clique após um longo tempo ocioso (cerca de 30-40 minutos), apenas clique simples funciona após ociosidade.
 
-Neste cenário, clique em qualquer outro botão antes de clicar duas vezes para abrir um atalho.
+Neste cenário, clique em qualquer outro botão antes de clicar duas vezes para abrir um aplicativo.
 
 ## License
 
