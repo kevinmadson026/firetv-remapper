@@ -170,11 +170,13 @@ adb -s FIRE_TV_IP:5555 shell "ps | grep '[g]etevent'"
 
 The `.gitattributes` file preserves LF line endings for shell scripts. If the Fire TV cannot be reached, check the IP configured in the launcher, ADB authorization, and the Wi-Fi connection. On Windows, `run.bat` normalizes the line endings of the uploaded file.
 
-## Known bugs
+## Script Limitations
 
-- double-click does not recognize at *first click* after Long idle time (about 30-40 minutes), Just a simple click works after idleness.
+- Double-click does not recognize the first click after a long idle time (about 30-40 minutes), only single click works after idleness. 
 
-In this scenario, click any other button before double-clicking to open a app.
+This happens because the click ends up being lost during the controller reconnect.  
+
+To avoid this: click any other button before double-clicking to open an app.
 
 ---
 
@@ -330,11 +332,13 @@ adb -s IP_DO_FIRE_TV:5555 shell "ps | grep '[g]etevent'"
 
 O arquivo `.gitattributes` preserva finais de linha LF nos scripts shell. Se o Fire TV não for encontrado, confira o IP configurado no launcher, a autorização ADB e a rede Wi-Fi. No Windows, o `run.bat` normaliza finais de linha do arquivo enviado.
 
-## Bugs conhecidos
+## Limitações do script
 
 - o duplo clique não reconhece no primeiro clique após um longo tempo ocioso (cerca de 30-40 minutos), apenas clique simples funciona após ociosidade.
 
-Neste cenário, clique em qualquer outro botão antes de clicar duas vezes para abrir um aplicativo.
+Isso ocorre devido ao clique acabar se perdendo durante a reconexao do controle. 
+
+Para evitar isso: clique em qualquer outro botão antes de clicar duas vezes para abrir um aplicativo.
 
 ## License
 
