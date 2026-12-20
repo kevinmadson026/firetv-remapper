@@ -172,11 +172,11 @@ The `.gitattributes` file preserves LF line endings for shell scripts. If the Fi
 
 ## Script Limitations
 
-- Double-click does not recognize the first click after a long idle time (about 30-40 minutes), only single click works after idleness. 
+- **Double click failure** -  FireTV does not recognize the first click after a long idle time (about 30-40 minutes), only single click works after this períod. 
 
-This happens because the click ends up being lost during the controller reconnect.  
+This happens because the click ends up being lost while remote control is reconnecting.
 
-To avoid this: click any other button before double-clicking to open an app.
+To avoid this: click any other button before double-clicking to open an app after 30-40 minutes idle time.
 
 ---
 
