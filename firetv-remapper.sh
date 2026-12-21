@@ -5,6 +5,21 @@
 #   sh /sdcard/firetv-remapper.sh          start (detaches; replaces a running copy)
 #   sh /sdcard/firetv-remapper.sh stop     stop
 #   sh /sdcard/firetv-remapper.sh status   show state
+#
+# One press of an app button: opens APP0X_PACKAGE.
+# Two quick presses: opens APP0X_PACKAGE_DOUBLE.
+# Live TV button: one press opens LIVETV_TARGET (recent apps) INSTANTLY,
+# two quick presses open LIVETV_DOUBLE (Appstore) and the cleanup
+# (recents + other apps) runs in the background.
+#
+# Live TV fixes in this version:
+#  - LIVETV_FALLBACK=1: if the Live TV guide shows up without the script
+#    having seen the press, it is redirected to the recents screen.
+#  - guard_livetv checks much sooner (0.3s steps at the start).
+#  - on_screen only runs the heavy dumpsys if the process exists.
+#  - the Live TV app is force-stopped a second time ~0.7s after the press,
+#    to catch a guide that the system opens a moment late.
+#  - the fallback never runs while the Appstore is being kept open.
 
 BASE_DIR="/sdcard"
 TMP_DIR="/data/local/tmp"
@@ -21,20 +36,37 @@ DEVICES_FILE="$BASE_DIR/firetv-remapper.devices"
 BT_RETRY_FILE="$BASE_DIR/firetv-remapper.btretry"
 LOG_FILE="$BASE_DIR/firetv-remapper.log"
 PRESS_FILE="$BASE_DIR/firetv-remapper.press"
+# While this file exists, the Appstore (venezia) is never closed.
+KEEP_VENEZIA_FILE="$BASE_DIR/firetv-remapper.keepvenezia"
 EVENTS="$TMP_DIR/firetv-remapper.events"
-EVENTS_CUR="$TMP_DIR/firetv-remapper.events.cur"
 LOG_TAG="firetv-remapper"
 REMOTE_NAME="Amazon Fire TV Remote"
 
+# my personal config
 #APP01_PACKAGE="org.smarttube.stable"          # Prime Video
 #APP02_PACKAGE="com.colinet.boxv3"             # Netflix
 #APP03_PACKAGE="com.instantbits.cast.receiver" # Disney+
 #APP04_PACKAGE="de.belu.appstarter"            # Hulu
 
+#single press
 APP01_PACKAGE="com.google.android.youtube.tv" # Prime Video
 APP02_PACKAGE="org.xbmc.kodi"                 # Netflix
 APP03_PACKAGE="org.videolan.vlc"              # Disney+
-APP04_PACKAGE="com.esaba.downloader"          # Hulu
+APP04_PACKAGE="com.esaba.downloader"           # Hulu
+
+# my personal config
+#APP01_PACKAGE_DOUBLE="com.amazon.firetv.youtube" # Prime Video
+#APP02_PACKAGE_DOUBLE="com.global.unitviptv"             # Netflix
+#APP03_PACKAGE_DOUBLE="com.lonelycatgames.Xplore"          # Disney+
+#APP04_PACKAGE_DOUBLE="android.settings.SETTINGS"       # Hulu
+#LIVETV_DOUBLE="com.amazon.venezia/com.amazon.venezia.ade.ADEHomeActivity" # Live TV (Appstore)
+
+#double press
+APP01_PACKAGE_DOUBLE="com.amazon.cloud9" # Prime Video
+APP02_PACKAGE_DOUBLE="com.amazon.bueller.photos"             # Netflix
+APP03_PACKAGE_DOUBLE="com.spotify.tv.android"          # Disney+
+APP04_PACKAGE_DOUBLE="android.settings.SETTINGS"       # Hulu
+LIVETV_DOUBLE="com.amazon.venezia/com.amazon.venezia.ade.ADEHomeActivity" # Live TV (Appstore)
 
 PRIME_PACKAGE="com.amazon.firebat"
 NETFLIX_PACKAGE="com.netflix.ninja"
@@ -44,19 +76,27 @@ DISNEY_PACKAGE="com.disney.disneyplus"
 LIVETV_PACKAGE="com.amazon.tv.livetv"
 LIVETV_TARGET="com.amazon.tv.launcher/.deeplink.activity.RecentDeepLinkActivityDI"
 
+# Process that hosts the recents screen, force-stopped when the Appstore opens
+# (empty = skip). Do NOT put com.amazon.tv.launcher here unless you tested it:
+# it would restart the whole home screen. To find it, open recents and run:
+#   dumpsys activity activities | grep -iE 'recent|resumed'
+RECENTS_PKG=""
+
 TARGET_EVENT_PRIMEVIDEO="02e9"
 TARGET_EVENT_NETFLIX="02e8"
 TARGET_EVENT_DISNEY="02ea"
 TARGET_EVENT_HULU="02eb"
 
+DOUBLE_CS=80        # max time between the two presses (hundredths of a second)
 CMD_TIMEOUT=15      # max seconds for any system command
 STALE_LIMIT=60      # supervisor kills a worker silent for this long
 CHECK_EVERY=5       # power/device health check interval
 IDLE_REFRESH=600    # reopen an idle listener
 BT_MISSING=86400    # remote missing this long (awake) before BT restart
 BT_COOLDOWN=600     # minimum time between BT restarts
-LIVETV_FALLBACK=0   # 1 = redirect Live TV whenever it is on screen, even if the press was missed
-LIVETV_FIX_GAP=3    # minimum seconds between fallback redirects
+LIVETV_FALLBACK=1   # 1 = redirect Live TV whenever it is on screen, even if the press was missed
+LIVETV_FIX_GAP=2    # minimum seconds between fallback redirects
+LIVETV_RECHECK=0.7  # seconds before the second force-stop of Live TV after a press
 MAX_LOG_BYTES=200000
 DEBUG=0             # 1 = log every raw event (slower)
 
@@ -122,9 +162,9 @@ kill_from_file() {
 stop_all() {
     kill_from_file "$SUP_PID_FILE" "firetv-remapper"
     kill_from_file "$PID_FILE" "firetv-remapper"
-    kill_from_file "$LISTENER_PID_FILE" "getevent"
+    kill_from_file "$LISTENER_PID_FILE" "getevent-loop"
     rm -f "$SUP_PID_FILE" "$PID_FILE" "$LISTENER_PID_FILE" "$ALIVE_FILE" \
-        "$HEARTBEAT_FILE" "$LOCK_FILE" "$DEVICE_PATH_FILE" "$EVENTS"
+        "$HEARTBEAT_FILE" "$LOCK_FILE" "$DEVICE_PATH_FILE" "$EVENTS" "$KEEP_VENEZIA_FILE"
 }
 
 # ---------------------------------------------------------------- system
@@ -165,19 +205,42 @@ restart_bluetooth() {
     BT_OFF=0
 }
 
-close_venezia() { run am crash com.amazon.venezia >/dev/null 2>&1; }
+close_venezia() {
+    [ -f "$KEEP_VENEZIA_FILE" ] && return 0
+    run am crash com.amazon.venezia >/dev/null 2>&1
+}
+
+# Delayed close for the late Appstore popup. Checks the keep file after the
+# wait, so a double press made meanwhile protects the store.
+close_venezia_later() {
+    sleep "$1"
+    [ -f "$KEEP_VENEZIA_FILE" ] && return 0
+    am crash com.amazon.venezia
+}
+
+# Force-stop the process that hosts the recents screen (only if configured).
+close_recents() {
+    [ -n "$RECENTS_PKG" ] && run am force-stop "$RECENTS_PKG" >/dev/null 2>&1
+    return 0
+}
 
 # Force-stop only the apps that are running, except $1.
 closeapps() {
     for APP in "$APP01_PACKAGE" "$APP02_PACKAGE" "$APP03_PACKAGE" "$APP04_PACKAGE" \
+        "$APP01_PACKAGE_DOUBLE" "$APP02_PACKAGE_DOUBLE" "$APP03_PACKAGE_DOUBLE" "$APP04_PACKAGE_DOUBLE" \
         "$PRIME_PACKAGE" "$NETFLIX_PACKAGE" "$HULU_PACKAGE" "$DISNEY_PACKAGE"; do
-        [ "$APP" = "$1" ] && continue
+        APP=${APP%%/*}    ; case $APP in com.amazon.tv.*) continue ;; esac
+        [ -n "$APP" ] && [ "$APP" != "${1%%/*}" ] || continue
         pidof "$APP" >/dev/null 2>&1 && run am force-stop "$APP" >/dev/null 2>&1
     done
 }
 
 # am start is lighter than monkey; monkey stays as the fallback.
 open_app() {
+    case "$1" in
+        android.settings.*) run am start -a "$1" >/dev/null 2>&1; return ;;   # settings action
+        */*) run am start -n "$1" >/dev/null 2>&1; return ;;   # package/activity
+    esac
     COMP=$(run cmd package resolve-activity --brief -a android.intent.action.MAIN \
         -c android.intent.category.LEANBACK_LAUNCHER "$1" 2>/dev/null | tail -n 1)
     case "$COMP" in
@@ -187,8 +250,10 @@ open_app() {
     esac
 }
 
-# True only if package $1 is the app on screen.
+# True only if package $1 is the app on screen. The heavy dumpsys only runs
+# when the process exists, so polling this is cheap while the app is closed.
 on_screen() {
+    pidof "$1" >/dev/null 2>&1 || return 1
     dumpsys activity activities 2>/dev/null |
         grep -E 'mResumedActivity|topResumedActivity' | grep -q " $1/"
 }
@@ -212,11 +277,13 @@ guard_app() {
 
 # Same idea for the Live TV button: if the Live TV app shows up late,
 # close it and reopen RecentDeepLinkActivity. A newer press cancels it ($1).
-# Checks at ~1, 2, 4, 7, 10, 15 and 20s: after the remote has been idle,
-# the first press can make Live TV open much later than usual.
+# Dense checks in the first seconds (0.3, 0.6, 1.0, 1.5, 2.0, 3, 4, 6, 9, 12,
+# 17, 22s) because the guide usually appears right after the press; the
+# later ones cover a remote that was idle and made Live TV open very late.
+# on_screen is cheap while the Live TV process does not exist.
 guard_livetv() {
     G_START=$(now)
-    for WAIT in 1 1 2 3 3 5 5; do
+    for WAIT in 0.3 0.3 0.4 0.5 0.5 1 1 2 3 3 5 5; do
         sleep "$WAIT"
         [ "$(cat "$PRESS_FILE" 2>/dev/null)" = "$1" ] || return 0
         if on_screen "$LIVETV_PACKAGE"; then
@@ -258,36 +325,70 @@ guard_reconnect() {
 
 # Open first, clean up afterwards.
 launch_app() {
+    rm -f "$KEEP_VENEZIA_FILE"
     PRESS="$(now)-$LINE"
     echo "$PRESS" > "$PRESS_FILE"
     open_app "$1" || log "Failed to open $1."
     closeapps "$1"
     close_venezia
-    ( sleep 1; am crash com.amazon.venezia ) >/dev/null 2>&1 &
-    ( sleep 3; am crash com.amazon.venezia ) >/dev/null 2>&1 &   # late Appstore popup
+    close_venezia_later 1 >/dev/null 2>&1 &
+    close_venezia_later 3 >/dev/null 2>&1 &   # late Appstore popup
     guard_app "$1" "$2" "$PRESS" >/dev/null 2>&1 &
 }
 
+# Live TV single press: open RecentDeepLinkActivity FIRST, with nothing in
+# front of it. Every cleanup step runs in the background afterwards.
+# The Live TV app is force-stopped twice: right away, and again after
+# LIVETV_RECHECK seconds, to catch a guide the system opens a moment late
+# (the system also reacts to the Live TV key, in parallel with this script).
 launch_livetv() {
+    rm -f "$KEEP_VENEZIA_FILE"
     PRESS="livetv-$(now)-$LINE"
     echo "$PRESS" > "$PRESS_FILE"    # also cancels a pending app guard
-    run am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
     run am start -n "$LIVETV_TARGET" >/dev/null 2>&1 ||
         log "Failed to open RecentDeepLinkActivity."
-    closeapps ""
-    close_venezia
-    run am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
-    ( sleep 3; am crash com.amazon.venezia ) >/dev/null 2>&1 &   # late Appstore popup
+    (
+        am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
+        closeapps ""
+        close_venezia
+        sleep "$LIVETV_RECHECK"
+        # only if this press is still the newest one
+        if [ "$(cat "$PRESS_FILE" 2>/dev/null)" = "$PRESS" ]; then
+            if pidof "$LIVETV_PACKAGE" >/dev/null 2>&1; then
+                am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
+                am start -n "$LIVETV_TARGET" >/dev/null 2>&1
+            fi
+        fi
+    ) >/dev/null 2>&1 &
+    close_venezia_later 3 >/dev/null 2>&1 &   # late Appstore popup
     guard_livetv "$PRESS" >/dev/null 2>&1 &
+}
+
+# Live TV double press: open the Appstore FIRST and never close it here.
+# Closing the recents and the other apps happens in the background.
+launch_store() {
+    : > "$KEEP_VENEZIA_FILE"    # first, so pending delayed closes see it
+    PRESS="store-$(now)-$LINE"
+    echo "$PRESS" > "$PRESS_FILE"    # cancels pending guards
+    open_app "$LIVETV_DOUBLE" || log "Failed to open $LIVETV_DOUBLE."
+    (
+        am force-stop "$LIVETV_PACKAGE" >/dev/null 2>&1
+        close_recents
+        closeapps "$LIVETV_DOUBLE"
+    ) >/dev/null 2>&1 &
+    guard_app "$LIVETV_DOUBLE" "$LIVETV_PACKAGE" "$PRESS" >/dev/null 2>&1 &
 }
 
 # Fallback for a missed press: the press that wakes an idle remote can be
 # lost while the remote reconnects (input node recreated, listener not open
 # yet), so Live TV opens and the script never sees the button. Whenever the
 # Live TV app is on screen, redirect it. pidof is cheap; dumpsys only runs
-# while the Live TV process exists.
+# while the Live TV process exists. Skipped while a double press is waiting
+# and while the Appstore is being kept open (so it never fights the store).
 check_livetv_fallback() {
     [ "$LIVETV_FALLBACK" = "1" ] || return 0
+    [ -z "$PEND" ] || return 0    # waiting for a possible second press
+    [ -f "$KEEP_VENEZIA_FILE" ] && return 0    # Appstore is open on purpose
     [ $((T - LT_FIX)) -ge "$LIVETV_FIX_GAP" ] || [ "$T" -lt "$LT_FIX" ] || return 0
     pidof "$LIVETV_PACKAGE" >/dev/null 2>&1 || return 0
     on_screen "$LIVETV_PACKAGE" || return 0
@@ -346,30 +447,39 @@ remote_present() {
 
 # ---------------------------------------------------------------- listener
 
-# Listens on ALL input devices (no device path): getevent watches /dev/input
-# and opens new nodes by itself, so when the idle remote wakes up and its
-# node is recreated, the listener stays alive and can catch that first press.
-# -q (before -t) hides the "add device" lines. getevent only flushes its
-# output when it exits, so it runs for a few events at a time. 3 instead of 1:
-# when the idle remote reconnects it sends a 0014 (EV_REP) event right before
-# the button, and with -c 1 the button fell in the gap while getevent restarted.
-# A normal press + release has at least 3 events, so this adds no delay.
-GETEVENT_COUNT=3
+# Listens on ALL input devices (no device path), so a recreated remote node
+# is picked up automatically. getevent only flushes its output when it exits,
+# so a small separate loop restarts it over and over, APPENDING to $EVENTS.
+# The loop is independent of the main loop: listening never waits for a
+# handler (am start, force-stop, dumpsys) to finish.
+# GETEVENT_COUNT must stay at 2: a press is 3 events (scan, key, sync), so 2
+# always delivers the key line and drops the rest, and no leftover can stay
+# stuck in getevent's buffer and swallow the next press.
+GETEVENT_COUNT=2
+getevent_loop() {
+    G=""
+    trap 'kill "$G" 2>/dev/null; exit 0' INT TERM
+    while :; do
+        getevent -q -t -c "$GETEVENT_COUNT" >> "$EVENTS" 2>/dev/null &
+        G=$!
+        wait "$G" || exit 1
+    done
+}
+
 spawn_getevent() {
-    getevent -q -t -c "$GETEVENT_COUNT" > "$EVENTS" 2>/dev/null &
+    sh "$SCRIPT_PATH" getevent-loop </dev/null >/dev/null 2>&1 &
     LISTENER=$!
     echo "$LISTENER" > "$LISTENER_PID_FILE"
 }
 
-# Copies the event lines out of $EVENTS (spawn_getevent truncates it).
-read_events() {
-    : > "$EVENTS_CUR"
-    while IFS= read -r L || [ -n "$L" ]; do
-        case "$L" in
-            *"/dev/input/"*": "*) echo "$L" >> "$EVENTS_CUR" ;;
-        esac
-    done < "$EVENTS"
-    [ -s "$EVENTS_CUR" ]
+# Handles every line not read yet. fd 4 stays open, so each call continues
+# where the previous one stopped. Sets GOT=1 if there was anything.
+drain_events() {
+    GOT=0
+    while IFS= read -r LINE <&4; do
+        GOT=1
+        case "$LINE" in *"/dev/input/"*": "*) handle_event ;; esac
+    done
 }
 
 start_listener() {
@@ -377,6 +487,7 @@ start_listener() {
         log "ERROR: cannot write $EVENTS."
         return 1
     fi
+    exec 4< "$EVENTS"
     spawn_getevent
     STARTED=$(now)
     LAST_EVENT=$STARTED
@@ -391,49 +502,106 @@ stop_listener() {
         alive "$LISTENER" && kill -9 "$LISTENER" 2>/dev/null
         wait "$LISTENER" 2>/dev/null
         LISTENER=""
+        exec 4<&-
     fi
-    rm -f "$LISTENER_PID_FILE" "$EVENTS" "$EVENTS_CUR"
+    rm -f "$LISTENER_PID_FILE" "$EVENTS"
 }
 
-# Ignore repeats of the same button within 2s (event timestamps).
-is_repeat() {
+# Monotonic clock in hundredths of a second (same base as event timestamps).
+uptime_cs() {
+    U=$(cat /proc/uptime 2>/dev/null)
+    U=${U%% *}
+    case "$U" in
+        *.??) echo $(( ${U%.*} * 100 + 1${U#*.} - 100 )) ;;
+        *) echo $(( $(date +%s) * 100 )) ;;
+    esac
+}
+
+# Timestamp of the event in $LINE, in hundredths of a second.
+event_cs() {
     TS=${LINE#*\[}
-    TS=${TS%%.*}
+    TS=${TS%%\]*}
     TS=${TS##* }
-    case "$TS" in ''|*[!0-9]*) return 1 ;; esac
-    if [ "$1" = "$LAST_ACTION" ] && [ $((TS - LAST_TS)) -lt 2 ]; then
-        LAST_TS=$TS
+    case "$TS" in
+        *.??????) F=${TS#*.}; echo $(( ${TS%.*} * 100 + 1${F%????} - 100 )) ;;
+        *) uptime_cs ;;
+    esac
+}
+
+fire() {    # $1 name, $2 app to open, $3 original app
+    touch "$LOCK_FILE"; write_state "HANDLING_$1"
+    log "$1: opening $2."
+    BUTTON_TS=$(now)
+    case "$2" in
+        recents) LT_FIX=$BUTTON_TS; launch_livetv ;;
+        "$LIVETV_DOUBLE") LT_FIX=$BUTTON_TS; launch_store ;;
+        *) launch_app "$2" "$3" ;;
+    esac
+    rm -f "$LOCK_FILE"; write_state "MONITORING"
+}
+
+# Opens the single-press app of the button waiting for a second press.
+fire_pending() {
+    [ -n "$PEND" ] || return 0
+    N=$PEND; PEND=""
+    LINE=$PEND_LINE
+    fire "$N" "$PEND_APP" "$PEND_ORIG"
+}
+
+pending_expired() {
+    [ -n "$PEND" ] && [ $(( $(uptime_cs) - PEND_SEEN )) -gt "$DOUBLE_CS" ]
+}
+
+# $1 name, $2 single app, $3 original app, $4 double app
+open_button() {
+    E=$(event_cs)
+    if [ "$PEND" = "$1" ] && [ $((E - PEND_EV)) -le "$DOUBLE_CS" ]; then
+        PEND=""
+        fire "$1" "$4" "$3"
         return 0
     fi
-    LAST_ACTION=$1
-    LAST_TS=$TS
-    return 1
+    # another button, or too late to pair: the newest press wins
+    [ "$PEND" = "$1" ] && fire_pending
+    PEND=""
+    if [ -z "$4" ]; then fire "$1" "$2" "$3"; return 0; fi
+    PEND=$1; PEND_APP=$2; PEND_ORIG=$3; PEND_LINE=$LINE
+    PEND_EV=$E; PEND_SEEN=$(uptime_cs)
+    BUTTON_TS=$(now)
+    echo "wait-$PEND_SEEN" > "$PRESS_FILE"   # cancels pending guards
 }
 
-open_button() {
-    is_repeat "$1" && return 0
-    touch "$LOCK_FILE"; write_state "HANDLING_$1"
-    log "$1 button; opening $2."
-    BUTTON_TS=$(now)
-    launch_app "$2" "$3"
-    rm -f "$LOCK_FILE"; write_state "MONITORING"
+# Live TV button: the 1st press opens LIVETV_TARGET at once (no waiting for a
+# second press). A 2nd press within DOUBLE_CS opens LIVETV_DOUBLE (Appstore).
+livetv_button() {
+    E=$(event_cs)
+    [ -n "$PEND" ] && fire_pending      # another button was waiting: resolve it first
+    if [ -n "$LIVETV_DOUBLE" ] && [ "$LT_PREV" -gt 0 ] &&
+       [ $((E - LT_PREV)) -ge 0 ] && [ $((E - LT_PREV)) -le "$DOUBLE_CS" ]; then
+        LT_PREV=0
+        fire LIVE_TV "$LIVETV_DOUBLE" "$LIVETV_PACKAGE"
+    else
+        LT_PREV=$E
+        fire LIVE_TV recents "$LIVETV_PACKAGE"
+    fi
 }
 
 handle_event() {
     [ "$DEBUG" = "1" ] && log "EVENT: [$LINE]"
     case "$LINE" in
-        *" 0001 $TARGET_EVENT_PRIMEVIDEO 00000001"*) open_button PRIMEVIDEO "$APP01_PACKAGE" "$PRIME_PACKAGE" ;;
-        *" 0001 $TARGET_EVENT_NETFLIX 00000001"*) open_button NETFLIX "$APP02_PACKAGE" "$NETFLIX_PACKAGE" ;;
-        *" 0001 $TARGET_EVENT_DISNEY 00000001"*) open_button DISNEY "$APP03_PACKAGE" "$DISNEY_PACKAGE" ;;
-        *" 0001 $TARGET_EVENT_HULU 00000001"*) open_button HULU "$APP04_PACKAGE" "$HULU_PACKAGE" ;;
-        *" 0004 0004 000c008d"*)
-            is_repeat LIVE_TV && return 0
-            touch "$LOCK_FILE"; write_state "HANDLING_LIVE_TV"
-            log "Live TV button; opening RecentDeepLinkActivity."
-            LT_FIX=$(now); BUTTON_TS=$LT_FIX
-            launch_livetv
-            rm -f "$LOCK_FILE"; write_state "MONITORING"
+        *" 0001 $TARGET_EVENT_PRIMEVIDEO 00000001"*) LT_SCAN=0; open_button PRIMEVIDEO "$APP01_PACKAGE" "$PRIME_PACKAGE" "$APP01_PACKAGE_DOUBLE" ;;
+        *" 0001 $TARGET_EVENT_NETFLIX 00000001"*) LT_SCAN=0; open_button NETFLIX "$APP02_PACKAGE" "$NETFLIX_PACKAGE" "$APP02_PACKAGE_DOUBLE" ;;
+        *" 0001 $TARGET_EVENT_DISNEY 00000001"*) LT_SCAN=0; open_button DISNEY "$APP03_PACKAGE" "$DISNEY_PACKAGE" "$APP03_PACKAGE_DOUBLE" ;;
+        *" 0001 $TARGET_EVENT_HULU 00000001"*) LT_SCAN=0; open_button HULU "$APP04_PACKAGE" "$HULU_PACKAGE" "$APP04_PACKAGE_DOUBLE" ;;
+        # Live TV sends this scan code on press AND release; only the key
+        # line that follows tells them apart (1 = press, 0 = release).
+        *" 0004 0004 000c008d"*) LT_SCAN=1 ;;
+        *" 0004 0004 "*) LT_SCAN=0 ;;
+        *" 0001 "????" 00000001"*)
+            [ "$LT_SCAN" = "1" ] || return 0
+            LT_SCAN=0
+            livetv_button
             ;;
+        *" 0001 "????" 0000000"*) LT_SCAN=0 ;;
         *": 0014 "*)
             # The remote just reconnected after being idle. If the press that
             # woke it is lost anyway, watch for the original app it opened.
@@ -465,7 +633,7 @@ worker() {
     trap worker_exit EXIT
     write_state "STARTING"
     rm -f "$LOCK_FILE"
-    BT_OFF=0; LISTENER=""; LAST_ACTION=""; LAST_TS=0; LT_FIX=0; RECONNECT_TS=0; BUTTON_TS=0
+    BT_OFF=0; LISTENER=""; LT_SCAN=0; LT_FIX=0; RECONNECT_TS=0; BUTTON_TS=0; PEND=""; LT_PREV=0
     enable_bluetooth      # in case a previous copy died mid-restart
     close_venezia
     keep_awake
@@ -475,37 +643,32 @@ worker() {
     while :; do
         # Handle events first; housekeeping runs about every second.
         if [ -n "$LISTENER" ]; then
-            if [ ! -s "$EVENTS" ] && kill -0 "$LISTENER" 2>/dev/null && [ "$TICK" -lt 20 ]; then
+            drain_events
+            if [ "$GOT" = "1" ]; then
+                LAST_EVENT=$(now)
+                FAILS=0
+                [ "$TICK" -lt 20 ] && continue
+            elif kill -0 "$LISTENER" 2>/dev/null && [ "$TICK" -lt 20 ] && ! pending_expired; then
                 sleep 0.05
                 TICK=$((TICK + 1))
                 continue
-            fi
-            if [ -s "$EVENTS" ] || ! alive "$LISTENER"; then
-                wait "$LISTENER" 2>/dev/null
-                if read_events; then
-                    spawn_getevent          # listen again before acting
-                    LAST_EVENT=$(now)
+            elif ! alive "$LISTENER"; then
+                log "Listener died."
+                [ $(( $(now) - STARTED )) -lt 10 ] && FAILS=$((FAILS + 1))
+                stop_listener
+                write_state "RECOVERING_LISTENER"
+                if [ "$FAILS" -ge 7 ]; then
                     FAILS=0
-                    # fd 3, so commands run by the handlers can't eat the lines
-                    while IFS= read -r LINE <&3; do
-                        handle_event
-                    done 3< "$EVENTS_CUR"
-                    [ "$TICK" -lt 20 ] && continue
-                else
-                    log "Listener died."
-                    [ $(( $(now) - STARTED )) -lt 10 ] && FAILS=$((FAILS + 1))
-                    stop_listener
-                    write_state "RECOVERING_LISTENER"
-                    if [ "$FAILS" -ge 7 ]; then
-                        FAILS=0
-                        log "Listener keeps dying; waiting 10s."
-                        sleep 10
-                    fi
-                    sleep 1
+                    log "Listener keeps dying; waiting 10s."
+                    sleep 10
                 fi
+                sleep 1
             fi
             TICK=0
         fi
+
+        # No second press arrived (unread events were handled above).
+        pending_expired && fire_pending
 
         beat
         T=$(now)
@@ -562,7 +725,7 @@ worker() {
 
 supervisor_exit() {
     kill_from_file "$PID_FILE" "firetv-remapper"
-    kill_from_file "$LISTENER_PID_FILE" "getevent"
+    kill_from_file "$LISTENER_PID_FILE" "getevent-loop"
     rm -f "$SUP_PID_FILE" "$PID_FILE" "$ALIVE_FILE" "$HEARTBEAT_FILE" "$EVENTS"
     write_state "STOPPED"
 }
@@ -588,7 +751,7 @@ supervisor() {
         done
         wait "$W" 2>/dev/null
         log "Worker exited; restarting in 3s."
-        kill_from_file "$LISTENER_PID_FILE" "getevent"
+        kill_from_file "$LISTENER_PID_FILE" "getevent-loop"
         sleep 3
     done
 }
@@ -597,6 +760,7 @@ supervisor() {
 
 case "$1" in
     supervise) supervisor ;;
+    getevent-loop) getevent_loop ;;
     worker) trap '' HUP; worker ;;
     stop) stop_all; write_state "STOPPED"; echo "Stopped." ;;
     status)

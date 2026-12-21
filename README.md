@@ -24,6 +24,17 @@ A utility for remapping the dedicated buttons on a Fire TV remote to launch apps
   
   and the TV button opens Recent Apps.
 
+- **Double click** - Double-clicking the same button opens a different app than a single click; now it is possible to open up to **10** apps using the same remote control!
+
+Change the `cs_double` value in milliseconds to increase or decrease second click detection window (100ms equals 1 second, so it should be: `cs_double = 100`)
+
+Leave the variable empty to disable double press on the desired button:
+
+```
+APP0X_PACKAGE_DOUBLE=""
+LIVETV_DOUBLE=""
+```
+
 ## How It Works
 
 `firetv-remapper.sh` runs on the Fire TV and listens for remote-control events. When it detects a configured button press, it closes the original app and launches the app mapped to that button. ADB is used to transfer the script, start the service, and inspect its state and log.
@@ -159,6 +170,14 @@ adb -s FIRE_TV_IP:5555 shell "ps | grep '[g]etevent'"
 
 The `.gitattributes` file preserves LF line endings for shell scripts. If the Fire TV cannot be reached, check the IP configured in the launcher, ADB authorization, and the Wi-Fi connection. On Windows, `run.bat` normalizes the line endings of the uploaded file.
 
+## Script Limitations
+
+- **Double click failure** -  FireTV does not recognize the first click after a long idle time (about 30-40 minutes), only single click works after this períod. 
+
+This happens because the click ends up being lost while remote control is reconnecting.
+
+To avoid this: click any other button before double-clicking to open an app after 30-40 minutes idle.
+
 ---
 
 # Fire TV Remote Button Remapper (Português — Brasil)
@@ -170,6 +189,7 @@ Utilitário para remapear os botões dedicados do controle do Fire TV para abrir
 - **Totalmente personalizável:** Altere o aplicativo aberto por cada botão dedicado ou consulte os códigos de evento do controle para configurar outros botões.
 
 - **Autopreservação:** Este script é capaz de funcionar continuamente, pois possui um watchdog integrado que elimina a necessidade de outros métodos de monitoramento.
+
 - **Mapeamentos padrão:**
 
 - Prime Video abre o YouTube (`com.google.android.youtube.tv`);
@@ -179,6 +199,17 @@ Utilitário para remapear os botões dedicados do controle do Fire TV para abrir
 (`org.videolan.vlc`);
 -  Hulu abre o Downloader (`com.esaba.downloader`);
 -  e o botão TV abre os "Aplicativos recentes".
+
+- **Clique duplo** - Clicar duas vezes no mesmo botão abre um aplicativo diferente do que um clique único; agora é possível abrir até **10** apps usando o mesmo controle remoto! 
+
+Altere o valor 'cs_double' em milissegundos para aumentar ou diminuir a janela de detecção de segundos cliques (100ms equivalem a 1 segundo, então deve ser: 'cs_double = 100')
+
+Deixe a variável vazia para desativar o duplo toque no botão desejado:
+
+```
+APP0X_PACKAGE_DOUBLE=""
+LIVETV_DOUBLE=""
+```
 
 ## Como funciona
 
@@ -300,6 +331,14 @@ adb -s IP_DO_FIRE_TV:5555 shell "ps | grep '[g]etevent'"
 ```
 
 O arquivo `.gitattributes` preserva finais de linha LF nos scripts shell. Se o Fire TV não for encontrado, confira o IP configurado no launcher, a autorização ADB e a rede Wi-Fi. No Windows, o `run.bat` normaliza finais de linha do arquivo enviado.
+
+## Limitações do script
+
+- o duplo clique não reconhece no primeiro clique após um longo tempo ocioso (cerca de 30-40 minutos), apenas clique simples funciona após ociosidade.
+
+Isso ocorre devido ao clique acabar se perdendo durante a reconexao do controle. 
+
+Para evitar isso: clique em qualquer outro botão antes de clicar duas vezes para abrir um aplicativo.
 
 ## License
 
